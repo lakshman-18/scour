@@ -20,6 +20,7 @@ const CHECKS = [
                             },                                                                         (d) => (d.children?.length ?? 0) > 0],
   ['twitter tweet',        (s) => s.get('https://x.com/karpathy/status/1886192184808149383'),           (d) => /vibe coding/i.test(d.text)],
   ['x article (via tweet)', (s) => s.get('https://x.com/monokern/status/2105277060478382207'),         (d) => d.kind === 'article' && d.text.split(/\s+/).length > 2000],
+  ['instagram reel',       (s) => s.get('https://www.instagram.com/reel/DXo-ME3j2iN/', { transcript: false }), (d) => d.source === 'instagram' && /nasa/i.test(d.text) && (d.media ?? []).some((m) => m.type === 'image')],
   ['youtube metadata',     (s) => s.get('https://www.youtube.com/watch?v=zjkBMFhNj_g', { transcript: false }), (d) => /Large Language Models/.test(d.title ?? '')],
   ['youtube transcript',   (s) => s.get('https://www.youtube.com/watch?v=zjkBMFhNj_g'),                 (d) => (d.extra?.transcriptChars ?? 0) > 10000],
   ['bluesky profile',      (s) => s.get('https://bsky.app/profile/bsky.app'),                           (d) => (d.children?.length ?? 0) > 3],

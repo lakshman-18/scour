@@ -98,8 +98,8 @@ export interface VideoInfo {
 }
 
 /** Everything about a video in one yt-dlp call, optionally with its top comments. */
-export async function videoInfo(url: string, opts: { comments?: number; timeoutMs: number }): Promise<VideoInfo> {
-  const args = ['-J', '--skip-download'];
+export async function videoInfo(url: string, opts: { comments?: number; timeoutMs: number; extraArgs?: string[] }): Promise<VideoInfo> {
+  const args = ['-J', '--skip-download', ...(opts.extraArgs ?? [])];
   if (opts.comments) {
     args.push('--write-comments', '--extractor-args', `youtube:max_comments=${opts.comments},all,0,0;comment_sort=top`);
   }
@@ -375,7 +375,12 @@ function meanDiff(a: Buffer, b: Buffer): number {
 export function seekableStream(info: VideoInfo): string | undefined {
   const video = info.formats.filter((f) => f.vcodec && f.vcodec !== 'none' && (f.height ?? 0) >= 240 && (f.height ?? 0) <= 480 && /^https?/.test(f.protocol ?? 'https'));
   const pick = video.find((f) => /^avc1/.test(f.vcodec ?? '') && f.ext === 'mp4') ?? video.find((f) => f.ext === 'mp4') ?? video[0];
-  return pick?.url;
+  if (pick) return pick.url;
+  // Sites with only larger sizes (Instagram: 640-1080 px wide): the smallest plain-HTTP one with video.
+  const any = info.formats
+    .filter((f) => f.vcodec !== 'none' && /^https?$/.test(f.protocol ?? 'https') && (f.height ?? 0) <= 1920)
+    .sort((a, b) => (a.height ?? 9999) - (b.height ?? 9999));
+  return any[0]?.url;
 }
 
 // ------------------------------------------------------------------ Whisper
@@ -468,9 +473,10 @@ async function toWav(file: string, dir: string): Promise<string> {
 }
 
 /** Download only the audio of a video (small: about 1 MB a minute). */
-export async function downloadAudio(url: string, timeoutMs: number): Promise<{ file: string; cleanup: () => Promise<void> }> {
+export async function downloadAudio(url: string, timeoutMs: number, extraArgs: string[] = []): Promise<{ file: string; cleanup: () => Promise<void> }> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'scour-audio-'));
-  await ytDlp(['-f', 'bestaudio[ext=m4a]/bestaudio', '-o', path.join(dir, 'audio.%(ext)s'), url], Math.max(timeoutMs, 10 * 60_000));
+  // Falls back to the whole (small) file where audio is not offered on its own.
+  await ytDlp([...extraArgs, '-f', 'bestaudio[ext=m4a]/bestaudio/best', '-o', path.join(dir, 'audio.%(ext)s'), url], Math.max(timeoutMs, 10 * 60_000));
   const name = (await fs.readdir(dir)).find((f) => f.startsWith('audio.'));
   if (!name) throw new Error('yt-dlp did not save the audio');
   return { file: path.join(dir, name), cleanup: () => fs.rm(dir, { recursive: true, force: true }) };

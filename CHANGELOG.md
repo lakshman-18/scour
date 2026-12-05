@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Instagram reels and posts** (`scour get <link>`, `scour_read`): read like a YouTube video, without an account.
+  - Returns the caption, author, date, likes and comment count, what is said (local Whisper; music-only reels say so
+    instead of printing Whisper's "Thank you."), the text on screen (key frames + OCR, near-duplicate readings merged),
+    the frames themselves, and the first comments when Instagram shows them.
+  - Carousels are read slide by slide.
+  - Posts Instagram hides from logged-out visitors (private, age-restricted) get a plain explanation. They work with a
+    login you make yourself (`scour login instagram`), which is passed to yt-dlp for that one call as a private cookies
+    file and then deleted.
+- Frames work on sites that only offer large video sizes.
+
 ## 0.6.0
 
 - **Understand any video** (`scour video`, the `scour_video` MCP tool, and `scour get` on a video file): scour

@@ -172,3 +172,27 @@ test('arxiv: ids from abs, pdf and versioned URLs', async () => {
   assert.equal(arxivId(new URL('https://arxiv.org/pdf/2401.00001.pdf')), '2401.00001');
   assert.equal(arxivId(new URL('https://arxiv.org/abs/hep-th/9901001')), 'hep-th/9901001');
 });
+
+// ---------------------------------------------------------------- Instagram
+import { postRef, isSpeechless, dice, instagramAdapter } from '../dist/adapters/instagram.js';
+
+test('instagram: post links and what is not a post', () => {
+  assert.deepEqual(postRef(new URL('https://www.instagram.com/reel/DXo-ME3j2iN/?igsh=x')), { kind: 'reel', id: 'DXo-ME3j2iN' });
+  assert.deepEqual(postRef(new URL('https://instagram.com/reels/ABCdef123/')), { kind: 'reel', id: 'ABCdef123' });
+  assert.deepEqual(postRef(new URL('https://www.instagram.com/p/C1x2y3z4/')), { kind: 'p', id: 'C1x2y3z4' });
+  assert.deepEqual(postRef(new URL('https://www.instagram.com/some.user/reel/C1x2y3z4/')), { kind: 'reel', id: 'C1x2y3z4' });
+  assert.equal(postRef(new URL('https://www.instagram.com/some.user/')), null);
+  assert.equal(instagramAdapter.match(new URL('https://www.instagram.com/explore/')), false);
+  assert.equal(instagramAdapter.match(new URL('https://www.instagram.com/tv/C1x2y3z4/')), true);
+});
+
+test('instagram: Whisper filler over music is not speech', () => {
+  assert.equal(isSpeechless([{ start: 0, end: 14, text: 'Thank you.' }]), true);
+  assert.equal(isSpeechless([{ start: 0, end: 3, text: '♪ ♪' }, { start: 3, end: 6, text: 'you' }]), true);
+  assert.equal(isSpeechless([{ start: 0, end: 4, text: 'Here is how I plan my week in Notion' }]), false);
+});
+
+test('instagram: the same caption read twice by OCR counts once', () => {
+  assert.ok(dice('didntthinknasawould', 'dichattthinknasawould') > 0.7);
+  assert.ok(dice('callmenotlikethis', 'sciencenasagov') < 0.3);
+});

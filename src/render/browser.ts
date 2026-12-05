@@ -333,3 +333,24 @@ export async function screenshotPage(url: string, deps: RenderDeps, opts: Screen
     await context.close().catch(() => {});
   }
 }
+
+/**
+ * The cookies of a saved login (scour login …) for one site, written to a
+ * private Netscape cookies file so a command-line tool (yt-dlp) can make the
+ * same logged-in requests. Deleted by the caller right after use.
+ */
+export async function exportSessionCookies(session: { key: string; dir: string; channel?: string }, siteUrl: string, file: string): Promise<number> {
+  const { promises: fs } = await import('node:fs');
+  return withLock(session.dir, async () => {
+    const pw = await loadPlaywright();
+    const context: any = await pw.chromium.launchPersistentContext(session.dir, { headless: true, ...(session.channel ? { channel: session.channel } : {}) });
+    try {
+      const cookies: { name: string; value: string; domain: string; path: string; expires: number; secure: boolean }[] = await context.cookies(siteUrl);
+      const lines = ['# Netscape HTTP Cookie File', ...cookies.map((c) => [c.domain, c.domain.startsWith('.') ? 'TRUE' : 'FALSE', c.path, c.secure ? 'TRUE' : 'FALSE', Math.max(0, Math.floor(c.expires)), c.name, c.value].join('\t'))];
+      await fs.writeFile(file, lines.join('\n') + '\n', { mode: 0o600 });
+      return cookies.length;
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+}
