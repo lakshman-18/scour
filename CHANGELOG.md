@@ -10,6 +10,12 @@
   - Posts Instagram hides from logged-out visitors (private, age-restricted) get a plain explanation. They work with a
     login you make yourself (`scour login instagram`), which is passed to yt-dlp for that one call as a private cookies
     file and then deleted.
+- **Instagram pacing, to keep the account safe.** Every read that reaches Instagram waits its turn, across all scour
+  processes on the machine. With a saved login, reads are at most 20 an hour (`SCOUR_IG_PER_HOUR`, up to 60) and
+  15–30 s apart, with random spacing. Logged out, they are at most 60 an hour and 4–8 s apart. Over the hourly cap,
+  scour stops, says when the next read is allowed, and does not reach Instagram another way (the general web reader is
+  not tried). Cached reads are free.
+- `--frames N` on an Instagram reel gives N frames, even for short reels.
 - Frames work on sites that only offer large video sizes.
 
 ## 0.6.0

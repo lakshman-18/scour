@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { normDate, tidy } from '../core/extract.js';
-import { Tier, type Adapter, type AdapterContext, type Document, type HealthReport } from '../core/types.js';
+import { Paused, Tier, type Adapter, type AdapterContext, type Document, type HealthReport } from '../core/types.js';
 import { human, makeDoc, prov, truncate } from './_helpers.js';
 import {
   ffmpegAvailable, fmtTime, grabFrames, mediaDuration, seekableStream, transcribeFile, whisperCommand, ytDlp, ytDlpCommand,
@@ -63,6 +63,8 @@ export const instagramAdapter: Adapter = {
 
       let raw: Record<string, any> | null = null;
       if (await ytDlpCommand()) {
+        // Paced like a person, so the account is not flagged (see takeTurn).
+        await takeTurn(loggedIn, ctx.log);
         try {
           raw = JSON.parse(await ytDlp(['-J', '--skip-download', ...extra, canonical], Math.max(ctx.options.timeoutMs, 90_000)));
         } catch (e) {
@@ -123,7 +125,8 @@ export const instagramAdapter: Adapter = {
           }
           // What is shown.
           if (wantFrames && stream) {
-            const n = Math.min(wantFrames, Math.max(2, Math.ceil((duration ?? 30) / 6)));
+            // Asked for a number: that many. Otherwise about one every 6 s.
+            const n = ao.frames !== undefined ? wantFrames : Math.min(wantFrames, Math.max(2, Math.ceil((duration ?? 30) / 6)));
             const times = Array.from({ length: n * 2 }, (_, k) => ({ at: ((duration ?? 30) * (k + 0.5)) / (n * 2), label }));
             const got = await grabFrames(stream, times, n).catch((e) => {
               errors.push(`frames: ${(e as Error).message}`);
@@ -219,6 +222,65 @@ export const instagramAdapter: Adapter = {
     };
   },
 };
+
+// ---------------------------------------------------------------- pacing
+
+/**
+ * Instagram flags accounts that read like a bot: bursts, and many posts an
+ * hour. Every request that reaches Instagram takes a turn here, across all
+ * scour processes on this machine (a small log in ~/.scour). Cached reads
+ * never get here, so re-reading is free.
+ *
+ * With a saved login: at most 20 an hour (SCOUR_IG_PER_HOUR), 15-30 s apart.
+ * Logged-out: 60 an hour, 4-8 s apart (only the connection is at stake).
+ * Over the hourly cap, scour stops and says when the next read is allowed
+ * rather than waiting an hour.
+ */
+export interface Pace { perHour: number; gapMin: number; gapMax: number }
+export function paceFor(loggedIn: boolean): Pace {
+  const env = Number(process.env.SCOUR_IG_PER_HOUR);
+  return loggedIn
+    ? { perHour: env > 0 ? Math.min(env, 60) : 20, gapMin: 15_000, gapMax: 30_000 }
+    : { perHour: 60, gapMin: 4_000, gapMax: 8_000 };
+}
+
+/** How long to wait before the next request, or the time it is allowed when the hour is used up. */
+export function nextSlot(log: number[], now: number, pace: Pace, jitter = Math.random()): { waitMs: number } | { blockedUntil: number } {
+  const hour = log.filter((t) => now - t < 3_600_000).sort((a, b) => a - b);
+  if (hour.length >= pace.perHour) return { blockedUntil: hour[hour.length - pace.perHour]! + 3_600_000 };
+  const last = hour.at(-1);
+  const gap = pace.gapMin + (pace.gapMax - pace.gapMin) * jitter;
+  return { waitMs: last === undefined ? 0 : Math.max(0, last + gap - now) };
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+async function takeTurn(loggedIn: boolean, log?: { info?: (m: string) => void }): Promise<void> {
+  const turn = queue.then(async () => {
+    const { configHome } = await import('../core/config.js');
+    const file = path.join(configHome(), `instagram-pace${loggedIn ? '' : '-anon'}.json`);
+    const read = async () => (JSON.parse(await fs.readFile(file, 'utf-8').catch(() => '[]')) as number[]).filter((t) => typeof t === 'number');
+    const pace = paceFor(loggedIn);
+    const slot = nextSlot(await read(), Date.now(), pace);
+    if ('blockedUntil' in slot) {
+      const at = new Date(slot.blockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      throw new Paused(
+        `Paused to protect your Instagram ${loggedIn ? 'account' : 'connection'}: ${pace.perHour} posts read in the last hour, the most scour allows. ` +
+          `The next read is allowed at ${at}. Posts already read are cached and free to read again.`,
+        slot.blockedUntil,
+      );
+    }
+    if (slot.waitMs > 0) {
+      log?.info?.(`instagram: waiting ${Math.round(slot.waitMs / 1000)} s between reads, so the account reads like a person`);
+      await new Promise((r) => setTimeout(r, slot.waitMs));
+    }
+    const now = Date.now();
+    const kept = (await read()).filter((t) => now - t < 3_600_000);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify([...kept, now]), { mode: 0o600 });
+  });
+  queue = turn.catch(() => {});
+  return turn;
+}
 
 /** instagram.com/reel/<id>, /reels/<id>, /p/<id>, /tv/<id>, also behind a /<user>/ prefix. */
 export function postRef(url: URL): { kind: 'reel' | 'p' | 'tv'; id: string } | null {
