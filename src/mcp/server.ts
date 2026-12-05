@@ -27,10 +27,11 @@ export async function startMcpServer(scour: Scour): Promise<void> {
 
   server.tool(
     'scour_read',
-    'Read any URL and return clean Markdown. Handles Reddit threads, tweets, YouTube (with transcript), ' +
+    'Read any URL and return clean Markdown. Handles Reddit threads, tweets, YouTube (with transcript), Instagram reels/posts, ' +
       'GitHub repos/issues/files, Hacker News, Stack Overflow, Wikipedia, RSS feeds and any normal web page. ' +
       'YouTube: timestamped transcript by chapter, most-replayed moments, top comments; images: N attaches N key frames so you ' +
       'can see slides, code and charts; lang picks/translates the transcript language. ' +
+      'Instagram reels/posts: caption, counts, what is said (local Whisper), on-screen text and 4 key frames by default. ' +
       'Results are cached, so re-reading is free.',
     {
       url: z.string().describe('The URL to read, or the absolute path of a local document (PDF, Word, PowerPoint, Excel, EPUB, CSV, HTML, Markdown)'),

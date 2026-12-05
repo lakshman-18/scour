@@ -77,6 +77,7 @@ scour setup                                             # give Claude Code all o
 | Reddit | posts, threaded comments, subreddits | ✓ | works even where Reddit blocks its JSON API |
 | X / Twitter | tweets, media, quotes, **full X Articles**, the author's **whole thread**, accounts' posts | ✓ | no account; `from:handle` reads an account directly, search finds indexed tweets, your own archive is searchable offline, the official API gives live search (paid, opt-in) |
 | YouTube | transcripts by chapter with timestamps, most-replayed moments, top comments, key frames | ✓ | any caption language; sponsor reads cut (SponsorBlock); no captions → local Whisper; via yt-dlp + ffmpeg |
+| Instagram | reels, videos, posts and carousels: caption, counts, what is said, text on screen, key frames | | public posts with no account (via yt-dlp + ffmpeg + local Whisper + OCR); private or age-restricted posts need `scour login instagram` |
 | Any video (files or links) | screens, UI flow, on-screen text, narration, frames | | `scour video`: every click, field, scroll, dialog, error and wait in a screen recording; all local |
 | Audio files | transcript | | transcribed on your machine with Whisper; nothing uploaded |
 | GitHub | repos, READMEs, issues, PRs, files, profiles | ✓ | 60 req/h anonymous, 5,000 with a free token |
