@@ -393,6 +393,14 @@ export class TierError extends Error {
   }
 }
 
+/** A site's pacing limit was reached: stop, and do not reach the site another way. */
+export class Paused extends Error {
+  constructor(message: string, public readonly until: number) {
+    super(message);
+    this.name = 'Paused';
+  }
+}
+
 export class BudgetExceeded extends Error {
   constructor(public readonly requested: number, public readonly cap: number, public readonly spent: number) {
     super(

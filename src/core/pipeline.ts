@@ -7,6 +7,7 @@ import { renderPage } from '../render/browser.js';
 import {
   BudgetExceeded,
   NeedsConfig,
+  Paused,
   Tier,
   TIER_NAMES,
   TierError,
@@ -115,7 +116,7 @@ export class Scour {
       // to the generic one, which may still get a usable page.
       const generic = this.registry.byName('web');
       const canFallBack =
-        generic && adapter.name !== 'web' && !(err instanceof BudgetExceeded) && !(err instanceof NeedsConfig);
+        generic && adapter.name !== 'web' && !(err instanceof BudgetExceeded) && !(err instanceof NeedsConfig) && !(err instanceof Paused);
       if (canFallBack) {
         attempts.push({
           tier: (err as TierError).tier ?? Tier.Native,

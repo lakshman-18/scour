@@ -196,3 +196,21 @@ test('instagram: the same caption read twice by OCR counts once', () => {
   assert.ok(dice('didntthinknasawould', 'dichattthinknasawould') > 0.7);
   assert.ok(dice('callmenotlikethis', 'sciencenasagov') < 0.3);
 });
+
+import { nextSlot, paceFor } from '../dist/adapters/instagram.js';
+
+test('instagram pacing: spaced reads, an hourly cap, and when the next read is allowed', () => {
+  const pace = paceFor(true);
+  assert.equal(pace.perHour, 20);
+  const now = 10_000_000;
+  assert.deepEqual(nextSlot([], now, pace, 0), { waitMs: 0 });
+  // Read 5 s ago: wait out the rest of the 15-30 s gap.
+  assert.deepEqual(nextSlot([now - 5_000], now, pace, 0), { waitMs: 10_000 });
+  assert.deepEqual(nextSlot([now - 5_000], now, pace, 1), { waitMs: 25_000 });
+  // 20 reads within the hour: blocked until the oldest of them is an hour old.
+  const log = Array.from({ length: 20 }, (_, i) => now - 3_000_000 + i * 60_000);
+  assert.deepEqual(nextSlot(log, now, pace), { blockedUntil: now - 3_000_000 + 3_600_000 });
+  // Reads older than an hour do not count.
+  assert.ok('waitMs' in nextSlot(log.map((t) => t - 3_600_000), now, pace));
+  assert.equal(paceFor(false).perHour, 60);
+});
