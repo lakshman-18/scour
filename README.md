@@ -316,6 +316,21 @@ scour auth github --token "$(gh auth token)"
 `scour auth <service>` prompts with hidden input and stores keys in `~/.scour` with mode 0600.
 They are sent only to the service they belong to.
 
+### Monid: the last resort (optional)
+
+[Monid](https://monid.ai) puts hundreds of data tools behind one key and a prepaid wallet. Set it up with
+`npm i -g @monid-ai/cli`, then `monid keys add -k <your key> -l main`. scour then uses it like this:
+
+- **Automatically, for free:** when every free scour route fails on a page, scour tries Monid's free fetcher
+  (1,000 pages a day). Web search tries Monid's free search before the keyless engines.
+- **Paid, only if you allow it:** a rendering scraper with proxies ($0.002 a page) runs only with
+  `--max-tier paid --max-cost <usd>`. Its cost is charged to scour's budget and shown in the receipt.
+- **Anything else:** `scour monid find "<need>"`, `scour monid show <provider> <endpoint>` and
+  `scour monid run <provider> <endpoint> --query '{…}'`, or the `scour_monid` MCP tool. Free endpoints always
+  run. A paid one runs only when its price fits `--max-cost` (MCP: `max_cost_usd`); otherwise it is refused
+  before anything is spent.
+- **Off switch:** `SCOUR_MONID=off`. Page addresses on your own machine or network are never sent to Monid.
+
 ## Principles and limits
 
 - **No CAPTCHA solving, no forged tokens, no anti-bot evasion.** When a site puts up a human check,

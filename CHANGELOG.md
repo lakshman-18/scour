@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Monid as the last rung** (optional; needs the `monid` CLI and your own key).
+  - **Pages:** once every free scour route has failed, scour tries Monid's free fetcher, then, only with
+    `--max-tier paid` and a `--max-cost` budget, a rendering scraper.
+  - **Search:** Monid's free search comes after Tavily and Brave and before DuckDuckGo.
+  - **New commands:** `scour monid status|find|show|run` and the `scour_monid` MCP tool. Paid endpoints are refused
+    before they run unless their price fits the budget, and every charge goes into scour's ledger.
+  - **Limits:** local and private addresses are never sent to Monid. `SCOUR_MONID=off` turns it off.
 - **Instagram reels and posts** (`scour get <link>`, `scour_read`): read like a YouTube video, without an account.
   - Returns the caption, author, date, likes and comment count, what is said (local Whisper; music-only reels say so
     instead of printing Whisper's "Thank you."), the text on screen (key frames + OCR, near-duplicate readings merged),

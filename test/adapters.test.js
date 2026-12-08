@@ -214,3 +214,27 @@ test('instagram pacing: spaced reads, an hourly cap, and when the next read is a
   assert.ok('waitMs' in nextSlot(log.map((t) => t - 3_600_000), now, pace));
   assert.equal(paceFor(false).perHour, 60);
 });
+
+// ---------------------------------------------------------------- Monid
+import { usd, fetchable, monidRun } from '../dist/providers/monid.js';
+import { Ledger } from '../dist/core/budget.js';
+
+test('monid: amounts in dollars or micro-dollars', () => {
+  assert.equal(usd({ value: 0.002, unit: 'credit' }), 0.002);
+  assert.equal(usd({ value: 2000, unit: 'MICRO_DOLLAR' }), 0.002);
+  assert.equal(usd(undefined), 0);
+});
+
+test('monid: never asked for local or private addresses', () => {
+  assert.equal(fetchable(new URL('https://example.com/a')), true);
+  for (const u of ['http://localhost:3000', 'http://127.0.0.1/', 'http://192.168.1.5/', 'http://10.0.0.2/', 'http://172.20.0.1/', 'http://169.254.169.254/latest', 'http://nas.local/', 'file:///etc/hosts']) {
+    assert.equal(fetchable(new URL(u)), false, u);
+  }
+});
+
+test('monid: a paid endpoint is refused before it runs when the budget is $0', async () => {
+  await assert.rejects(
+    monidRun({ budget: new Ledger(0), log: { warn() {} } }, 'context.dev', '/web/scrape/markdown', { query: { url: 'https://example.com' } }, { estimateUsd: 0.002 }),
+    /budget allows \$0\.0000/,
+  );
+});
