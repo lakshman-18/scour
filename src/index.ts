@@ -7,6 +7,7 @@ import { hackerNewsAdapter } from './adapters/hackernews.js';
 import { githubAdapter } from './adapters/github.js';
 import { youtubeAdapter } from './adapters/youtube.js';
 import { instagramAdapter } from './adapters/instagram.js';
+import { tiktokAdapter } from './adapters/tiktok.js';
 import { twitterAdapter } from './adapters/twitter.js';
 import { rssAdapter } from './adapters/rss.js';
 import { wikipediaAdapter, stackOverflowAdapter } from './adapters/knowledge.js';
@@ -24,6 +25,7 @@ export function defaultRegistry(): Registry {
     githubAdapter,
     youtubeAdapter,
     instagramAdapter,
+    tiktokAdapter,
     twitterAdapter,
     wikipediaAdapter,
     stackOverflowAdapter,

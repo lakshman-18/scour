@@ -17,7 +17,7 @@ import { truncate } from '../adapters/_helpers.js';
  * General web search, free first.
  *
  * Ladder: SearXNG (self-hosted) → Tavily (1,000 free/month, no card) → Brave
- * ($5 monthly credit, card on file) → DuckDuckGo Lite → Marginalia → Exa (paid).
+ * ($5 monthly credit, card on file) → Monid free search (if set up) → DuckDuckGo Lite → Marginalia → Exa (paid).
  * Keys the user configured come first; keyless engines are the fallback.
  *
  * Keyless search engines rate-limit scrapers, so when one shows a challenge we
@@ -78,6 +78,18 @@ export const webSearchAdapter: Adapter = {
         errors.push(`${name}: no results`);
       } catch (err) {
         errors.push(`${name}: ${(err as Error).message}`);
+      }
+    }
+
+    // Monid's free search (500 an hour), when the user has set Monid up.
+    const { monidReady, monidSearch } = await import('../providers/monid.js');
+    if (await monidReady()) {
+      try {
+        const r = await monidSearch(query, ctx, limit);
+        if (r.length) return r;
+        errors.push('monid: no results');
+      } catch (err) {
+        errors.push(`${(err as Error).message}`);
       }
     }
 

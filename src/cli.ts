@@ -1078,6 +1078,47 @@ program
     console.log(color.dim('\n  Anything unmatched falls through to "web", which handles the rest of the internet.\n'));
   });
 
+// ---------------------------------------------------------------- monid
+const monid = program
+  .command('monid')
+  .description('Monid (monid.ai): hundreds of data tools behind your own Monid key. Free ones run as is; paid ones only within --max-cost');
+monid.command('status').description('is Monid set up, and the wallet balance')
+  .action(async () => {
+    const { monidReady, monidBalance } = await import('./providers/monid.js');
+    if (!(await monidReady())) {
+      console.log('Monid is not set up (or SCOUR_MONID=off). Install: npm i -g @monid-ai/cli, then add your key: monid keys add -k <key> -l main');
+      return;
+    }
+    const bal = await monidBalance();
+    console.log(`Monid is set up${bal !== undefined ? ` · balance $${bal.toFixed(2)}` : ''}.`);
+    console.log('scour uses its free fetcher and free search after its own routes fail; paid endpoints only with --max-cost.');
+    const { socialStatus } = await import('./providers/social.js');
+    console.log(`${await socialStatus()} (Reddit first, TikTok, YouTube backup; scour's own routes once it is used up).`);
+  });
+monid.command('find').description('find Monid endpoints for a need (free to search)').argument('<need...>')
+  .option('--free', 'only free endpoints').option('-n, --limit <n>', 'how many', '8')
+  .action(async (need: string[], o) => {
+    const { monidFindText } = await import('./providers/monid.js');
+    console.log(await monidFindText(need.join(' '), { freeOnly: !!o.free, limit: Number(o.limit) }));
+  });
+monid.command('show').description("an endpoint's price, limits and inputs").argument('<provider>').argument('<endpoint>')
+  .action(async (provider: string, endpoint: string) => {
+    const { monidShowText } = await import('./providers/monid.js');
+    console.log(await monidShowText(provider, endpoint));
+  });
+monid.command('run').description('run an endpoint: free ones always, paid ones only within --max-cost').argument('<provider>').argument('<endpoint>')
+  .option('-i, --body <json>', 'body input JSON').option('--query <json>', 'query parameters JSON').option('--path <json>', 'path parameters JSON')
+  .action(async (provider: string, endpoint: string, o, cmd) => {
+    const g = cmd.optsWithGlobals() as Record<string, unknown>;
+    const { monidRunText, monidReady } = await import('./providers/monid.js');
+    if (!(await monidReady())) throw new Error('Monid is not set up: run `scour monid status`');
+    const { Ledger } = await import('./core/budget.js');
+    const ledger = new Ledger(g.maxCost !== undefined ? Number(g.maxCost) : 0);
+    const parse = (s?: string) => (s === undefined ? undefined : JSON.parse(s));
+    const r = await monidRunText({ budget: ledger, log: logger }, provider, endpoint, { body: parse(o.body), query: parse(o.query), path: parse(o.path) });
+    console.log(r.text);
+  });
+
 // ---------------------------------------------------------------- plumbing
 async function makeScour(g: Record<string, unknown>): Promise<Scour> {
   const level: LogLevel = g.quiet ? 'error' : g.verbose ? 'debug' : 'warn';

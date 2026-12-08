@@ -138,6 +138,21 @@ export const youtubeAdapter: Adapter = {
           errors.push(`local translation: ${(e as Error).message}`);
         }
       }
+      // YouTube blocked scour's own caption routes: Monid's free social API fetches the
+      // captions from its side (counts toward its free quota; skipped once that is used up).
+      if (!segments.length) {
+        const { socialReady, social } = await import('../providers/social.js');
+        if (await socialReady()) {
+          try {
+            const t = await social<{ language?: string | null; segments?: { startMs: number; durationMs: number; text: string }[] }>(
+              ctx, 'youtube/transcript', { video: videoId, ...(ao.lang ? { language: ao.lang } : {}) });
+            segments = (t.segments ?? []).map((x) => ({ start: x.startMs / 1000, end: (x.startMs + x.durationMs) / 1000, text: x.text }));
+            if (segments.length) transcriptSource = `captions${t.language ? ` (${t.language})` : ''}, via Monid`;
+          } catch (e) {
+            errors.push(`monid transcript: ${(e as Error).message.split('\n')[0]}`);
+          }
+        }
+      }
       if (!segments.length && ao.transcribe) {
         try {
           const audio = await downloadAudio(watchUrl, ctx.options.timeoutMs);
@@ -194,7 +209,24 @@ export const youtubeAdapter: Adapter = {
     const chapters = info?.chapters ?? [];
     const peaks = info ? mostReplayed(info.heatmap) : [];
     const chapterAt = (sec: number) => chapters.find((ch) => sec >= ch.start && sec < ch.end)?.title;
-    const comments = info ? commentTree(info.comments, videoId) : [];
+    let commentList = info?.comments ?? [];
+    if (wantComments && !commentList.length) {
+      // yt-dlp unavailable or blocked: top comments through Monid's free social API.
+      const { socialReady, social } = await import('../providers/social.js');
+      if (await socialReady()) {
+        try {
+          const out = await social<{ comments?: { id?: string; author?: string | { handle?: string }; text?: string; likes?: number; postedAt?: string }[] }>(
+            ctx, 'youtube/comments', { video: videoId, limit: Math.min(wantComments, 20) });
+          commentList = (out.comments ?? []).map((c) => ({
+            id: c.id, author: typeof c.author === 'string' ? c.author : c.author?.handle, text: c.text ?? '', likes: c.likes ?? 0,
+            parent: 'root', timestamp: c.postedAt ? Date.parse(c.postedAt) / 1000 : undefined,
+          }));
+        } catch (e) {
+          errors.push(`monid comments: ${(e as Error).message.split('\n')[0]}`);
+        }
+      }
+    }
+    const comments = commentList.length ? commentTree(commentList, videoId) : [];
 
     const stats = [
       `**${channel}**${info?.followers ? ` (${human(info.followers)} subscribers)` : ''}`,

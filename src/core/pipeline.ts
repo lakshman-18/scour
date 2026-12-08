@@ -125,7 +125,13 @@ export class Scour {
           ms: Date.now() - started,
         });
         this.log.warn(`${adapter.name} adapter failed (${(err as Error).message}); falling back to generic web`);
-        doc = await generic!.fetch(url, ctx);
+        try {
+          doc = await generic!.fetch(url, ctx);
+        } catch (err2) {
+          doc = await this.lastResort(url, ctx, err2, maxTier);
+        }
+      } else if (adapter.name === 'web' && !(err instanceof BudgetExceeded) && !(err instanceof NeedsConfig) && !(err instanceof Paused)) {
+        doc = await this.lastResort(url, ctx, err, maxTier);
       } else {
         throw this.decorate(err, url, maxTier);
       }
@@ -330,6 +336,23 @@ export class Scour {
       ttl: o.ttl ?? this.config.defaultTtlSec,
       proxy: o.proxy ?? this.config.proxy,
     };
+  }
+
+  /**
+   * Every free scour route failed: Monid, if the user set it up (its free
+   * fetcher, then a paid scraper within the budget). Otherwise the original error.
+   */
+  private async lastResort(url: URL, ctx: AdapterContext, err: unknown, maxTier: Tier): Promise<Document> {
+    const { monidReady, monidFetch } = await import('../providers/monid.js');
+    if (!(await monidReady())) throw this.decorate(err, url, maxTier);
+    this.log.warn(`scour's own routes failed; trying Monid`);
+    try {
+      return await monidFetch(url, ctx);
+    } catch (m) {
+      const e = err instanceof Error ? err : new Error(String(err));
+      e.message = `${e.message}\n  ${(m as Error).message}`;
+      throw this.decorate(e, url, maxTier);
+    }
   }
 
   private makeContext(

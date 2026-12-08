@@ -74,7 +74,8 @@ scour setup                                             # give Claude Code all o
 | Any web page | ✓ | via web search | Readability → Markdown; tables, code languages, absolute links kept; JS pages rendered |
 | Sites with Markdown for Agents | ✓ | | asks for `text/markdown` first; Cloudflare sites answer 17–30× smaller |
 | PDF, Word, PowerPoint, Excel, EPUB, CSV | ✓ | | converted locally, from the web or from your disk; slides keep tables, charts and speaker notes |
-| Reddit | posts, threaded comments, subreddits | ✓ | works even where Reddit blocks its JSON API |
+| Reddit | posts, threaded comments, subreddits | ✓ | Monid's free social API first when set up (scores and full comment threads), then scour's own routes |
+| TikTok | videos (caption, transcript, comments), profiles with latest videos | ✓ (`--source tiktok`) | through Monid's free social API (needs Monid set up) |
 | X / Twitter | tweets, media, quotes, **full X Articles**, the author's **whole thread**, accounts' posts | ✓ | no account; `from:handle` reads an account directly, search finds indexed tweets, your own archive is searchable offline, the official API gives live search (paid, opt-in) |
 | YouTube | transcripts by chapter with timestamps, most-replayed moments, top comments, key frames | ✓ | any caption language; sponsor reads cut (SponsorBlock); no captions → local Whisper; via yt-dlp + ffmpeg |
 | Instagram | reels, videos, posts and carousels: caption, counts, what is said, text on screen, key frames | | public posts with no account (via yt-dlp + ffmpeg + local Whisper + OCR); private or age-restricted posts need `scour login instagram`; paced to at most 20 posts an hour, 15–30 s apart, with a login |
@@ -315,6 +316,27 @@ scour auth github --token "$(gh auth token)"
 
 `scour auth <service>` prompts with hidden input and stores keys in `~/.scour` with mode 0600.
 They are sent only to the service they belong to.
+
+### Monid: the last resort (optional)
+
+[Monid](https://monid.ai) puts hundreds of data tools behind one key and a prepaid wallet. Set it up with
+`npm i -g @monid-ai/cli`, then `monid keys add -k <your key> -l main`. scour then uses it like this:
+
+- **Automatically, for free:** when every free scour route fails on a page, scour tries Monid's free fetcher
+  (1,000 pages a day). Web search tries Monid's free search before the keyless engines.
+- **Paid, only if you allow it:** a rendering scraper with proxies ($0.002 a page) runs only with
+  `--max-tier paid --max-cost <usd>`. Its cost is charged to scour's budget and shown in the receipt.
+- **Anything else:** `scour monid find "<need>"`, `scour monid show <provider> <endpoint>` and
+  `scour monid run <provider> <endpoint> --query '{…}'`, or the `scour_monid` MCP tool. Free endpoints always
+  run. A paid one runs only when its price fits `--max-cost` (MCP: `max_cost_usd`); otherwise it is refused
+  before anything is spent.
+- **Free social API (Reddit, TikTok, YouTube):** Reddit is read through Monid first. Compared side by side, it
+  returned scores and full comment threads where scour's own route got none. TikTok is read only through Monid.
+  YouTube stays on scour's own route, which is faster and adds chapters and replay peaks; Monid's transcript and
+  comments are the backup when YouTube blocks scour. Monid allows 50 free calls an hour and 200 a day. scour
+  counts its calls, stops just short of the limits, and falls back to its own routes until the quota resets.
+  `scour monid status` shows what is left.
+- **Off switch:** `SCOUR_MONID=off`. Page addresses on your own machine or network are never sent to Monid.
 
 ## Principles and limits
 

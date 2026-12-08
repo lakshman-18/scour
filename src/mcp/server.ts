@@ -224,6 +224,42 @@ export async function startMcpServer(scour: Scour): Promise<void> {
   );
 
   server.tool(
+    'scour_monid',
+    "Monid (monid.ai): hundreds of data tools (company/people enrichment, e-commerce prices, maps and reviews, " +
+      'social platforms scour does not cover, finance, image/video/speech generation) through the user\'s own Monid key. ' +
+      'Use only when scour_read/scour_search cannot do the job. action "find" lists endpoints and prices (free), ' +
+      '"show" gives one endpoint\'s inputs (free), "run" executes it: free endpoints always run; paid ones only if their ' +
+      'price fits max_cost_usd (default 0). Ask the user before passing a max_cost_usd above 0: it spends their money.',
+    {
+      action: z.enum(['find', 'show', 'run']),
+      need: z.string().optional().describe('find: what you need, in a few words ("linkedin company profile")'),
+      free_only: z.boolean().optional().describe('find: only free endpoints'),
+      provider: z.string().optional().describe('show/run: provider slug from find'),
+      endpoint: z.string().optional().describe('show/run: endpoint path from find, e.g. /free/fetch'),
+      body: z.record(z.any()).optional().describe('run: body input, per show'),
+      query: z.record(z.any()).optional().describe('run: query parameters, per show'),
+      path: z.record(z.any()).optional().describe('run: path parameters, per show'),
+      max_cost_usd: z.number().min(0).max(5).optional().describe('run: most this call may spend. Default 0 = free endpoints only'),
+    },
+    async ({ action, need, free_only, provider, endpoint, body, query, path, max_cost_usd }) => {
+      const m = await import('../providers/monid.js');
+      const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
+      if (!(await m.monidReady())) return text('Monid is not set up on this machine (needs the monid CLI and a key: `monid keys add -k <key> -l main`).');
+      if (action === 'find') {
+        if (!need) return text('find needs `need`.');
+        return text(await m.monidFindText(need, { freeOnly: free_only }));
+      }
+      if (!provider || !endpoint) return text(`${action} needs provider and endpoint (from find).`);
+      if (action === 'show') return text(await m.monidShowText(provider, endpoint));
+      const { Ledger } = await import('../core/budget.js');
+      const ledger = new Ledger(max_cost_usd ?? 0);
+      const log = { debug() {}, info() {}, warn() {}, error() {} } as never;
+      const r = await m.monidRunText({ budget: ledger, log }, provider, endpoint, { body, query, path }, 25_000);
+      return text(r.text);
+    },
+  );
+
+  server.tool(
     'scour_map',
     "List a website's URLs from its sitemap, llms.txt and page links without fetching them. " +
       'Use before crawling to find the right pages; pass search to filter by keyword.',
