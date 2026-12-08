@@ -53,6 +53,22 @@ export const redditAdapter: Adapter = {
     const depth = typeof ctx.options.comments === 'number' ? ctx.options.comments : ctx.options.comments === false ? 0 : 200;
     const errors: string[] = [];
 
+    // Rung 0: Monid's free social API (set up by the user, 50 calls/hour, 200/day). It gets
+    // past Reddit's blocks with full comment threads and scores, so it goes first while the
+    // quota lasts; once it is used up, the free rungs below take over.
+    const listing = /^\/r\/[^/]+(\/(hot|new|top))?$/i.test(path);
+    if (isComments || listing) {
+      const { socialReady } = await import('../providers/social.js');
+      if (await socialReady(isComments && depth ? 2 : 1)) {
+        try {
+          return isComments ? await threadViaMonid(url, ctx, depth) : await listingViaMonid(url, ctx);
+        } catch (err) {
+          errors.push(`monid: ${(err as Error).message.split('\n')[0]}`);
+          ctx.log.debug(`reddit: monid failed (${(err as Error).message}); using scour's own routes`);
+        }
+      }
+    }
+
     // Rung 1+2: official JSON (OAuth if configured, else anonymous).
     if (ctx.config.credentials.reddit || !(await ctx.cache.get(JSON_BLOCK_KEY))) {
       const query = isComments
@@ -100,6 +116,25 @@ export const redditAdapter: Adapter = {
   },
 
   async search(query: string, ctx: AdapterContext, limit = 10): Promise<SearchResult[]> {
+    const { socialReady, social } = await import('../providers/social.js');
+    if (await socialReady()) {
+      try {
+        const out = await social<{ posts?: MonidPost[] }>(ctx, 'reddit/search', { query, limit: Math.min(Math.max(limit, 1), 10) });
+        const hits = (out.posts ?? []).map((p) => ({
+          title: p.title,
+          url: p.url,
+          snippet: p.text ? truncate(p.text.replace(/\s+/g, ' '), 300) : undefined,
+          source: 'reddit',
+          publishedAt: p.postedAt,
+          author: { handle: p.author?.handle, url: p.author?.handle ? `https://www.reddit.com/user/${p.author.handle}` : undefined },
+          engagement: { score: p.likes, comments: p.comments, ratio: p.upvoteRatio },
+          extra: { subreddit: p.subreddit ? `r/${p.subreddit}` : undefined, via: 'monid' },
+        }));
+        if (hits.length) return hits;
+      } catch (err) {
+        ctx.log.debug(`reddit search: monid failed (${(err as Error).message}); using scour's own routes`);
+      }
+    }
     const params = new URLSearchParams({ q: query, limit: String(limit), sort: 'relevance', t: 'year', raw_json: '1', type: 'link' });
     if (ctx.config.credentials.reddit || !(await ctx.cache.get(JSON_BLOCK_KEY))) {
       try {
@@ -321,6 +356,119 @@ function buildListing(body: unknown, url: URL, host: string): Document {
       }),
     ),
     provenance: prov({ tier: Tier.Native, adapter: 'reddit', strategy: `${host} listing`, finalUrl: url.href, httpStatus: 200 }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Monid free social API route (see providers/social.ts for the quota).
+// ---------------------------------------------------------------------------
+
+interface MonidPost {
+  id: string; url: string; title: string; subreddit?: string; text?: string | null;
+  author?: { handle?: string; displayName?: string | null };
+  likes?: number; comments?: number; postedAt?: string; upvoteRatio?: number; thumbnailUrl?: string | null;
+}
+interface MonidComment {
+  id: string; author?: string | { handle?: string }; text?: string; likes?: number; replies?: number;
+  postedAt?: string; parentId?: string | null; depth?: number;
+}
+
+/** Monid lists comments flat with parent ids; rebuild the tree. */
+export function monidCommentTree(list: MonidComment[], base: string): Document[] {
+  const byId = new Map<string, Document>();
+  const roots: Document[] = [];
+  for (const c of list) {
+    const handle = typeof c.author === 'string' ? c.author : c.author?.handle;
+    byId.set(c.id, makeDoc({
+      url: `${base}comment/${c.id}/`,
+      source: 'reddit',
+      nativeId: c.id,
+      kind: 'comment',
+      text: (c.text ?? '').trim(),
+      author: { handle },
+      publishedAt: c.postedAt,
+      engagement: { score: c.likes },
+      provenance: prov({ tier: Tier.Native, adapter: 'reddit', strategy: 'embedded', finalUrl: `${base}comment/${c.id}/` }),
+    }));
+  }
+  for (const c of list) {
+    const doc = byId.get(c.id)!;
+    const parent = c.parentId ? byId.get(c.parentId.replace(/^t1_/, '')) : undefined;
+    if (parent) (parent.children ??= []).push(doc);
+    else roots.push(doc);
+  }
+  return roots;
+}
+
+async function threadViaMonid(url: URL, ctx: AdapterContext, depth: number): Promise<Document> {
+  const { social } = await import('../providers/social.js');
+  const [post, thread] = await Promise.all([
+    social<MonidPost>(ctx, 'reddit/post', { post: url.href }),
+    depth ? social<{ comments?: MonidComment[] }>(ctx, 'reddit/comments', { post: url.href, limit: 50 }) : Promise.resolve({ comments: [] }),
+  ]);
+  if (!post?.title) throw new Error('no post in the answer');
+  const base = post.url.endsWith('/') ? post.url : `${post.url}/`;
+  const comments = monidCommentTree(thread.comments ?? [], base);
+  const loaded = thread.comments?.length ?? 0;
+  const sub = post.subreddit ? `r/${post.subreddit}` : '';
+  const head = [
+    `# ${post.title}`,
+    '',
+    `**${sub}** · u/${post.author?.handle ?? '[deleted]'} · ${human(post.likes ?? 0)} points` +
+      (post.upvoteRatio ? ` (${Math.round(post.upvoteRatio * 100)}% upvoted)` : '') +
+      ` · ${human(post.comments ?? 0)} comments`,
+    '',
+  ];
+  if (post.text) head.push(post.text.trim(), '');
+  if (comments.length) {
+    head.push('---', '', `## Comments (${loaded} of ${post.comments ?? loaded}, top first)`, '', renderThread(comments));
+  }
+  return makeDoc({
+    url: post.url,
+    source: 'reddit',
+    nativeId: post.id,
+    kind: 'post',
+    title: post.title,
+    text: head.join('\n').trim(),
+    excerpt: post.text ? truncate(post.text.replace(/\s+/g, ' '), 280) : undefined,
+    author: post.author?.handle ? { handle: post.author.handle, url: `https://www.reddit.com/user/${post.author.handle}` } : undefined,
+    publishedAt: post.postedAt,
+    engagement: { score: post.likes, comments: post.comments, ratio: post.upvoteRatio },
+    tags: sub ? [sub] : [],
+    children: comments,
+    extra: { subreddit: post.subreddit, commentsLoaded: loaded, via: 'monid' },
+    provenance: prov({ tier: Tier.Native, adapter: 'reddit', strategy: 'monid free social api', finalUrl: post.url, httpStatus: 200 }),
+  });
+}
+
+async function listingViaMonid(url: URL, ctx: AdapterContext): Promise<Document> {
+  const { social } = await import('../providers/social.js');
+  const m = /^\/r\/([^/]+)(?:\/(hot|new|top))?/i.exec(url.pathname)!;
+  const out = await social<{ posts?: MonidPost[] }>(ctx, 'reddit/subreddit-posts', { subreddit: m[1], sort: (m[2] ?? 'hot').toLowerCase(), limit: 25 });
+  const posts = out.posts ?? [];
+  if (!posts.length) throw new Error('no posts in the answer');
+  const name = `/r/${m[1]}${m[2] ? `/${m[2]}` : ''}`;
+  const lines = posts.map(
+    (p, i) =>
+      `${i + 1}. **[${p.title}](${p.url})**\n   u/${p.author?.handle ?? '?'} · ${human(p.likes ?? 0)} pts · ${human(p.comments ?? 0)} comments` +
+      (p.text ? `\n   > ${truncate(p.text.replace(/\s+/g, ' '), 180)}` : ''),
+  );
+  return makeDoc({
+    url: url.href,
+    source: 'reddit',
+    kind: 'listing',
+    title: `Reddit ${name}`,
+    text: [`# Reddit ${name}`, '', ...lines].join('\n'),
+    children: posts.map((p) =>
+      makeDoc({
+        url: p.url, source: 'reddit', nativeId: p.id, kind: 'post', title: p.title, text: p.text ?? '',
+        author: { handle: p.author?.handle }, publishedAt: p.postedAt,
+        engagement: { score: p.likes, comments: p.comments },
+        provenance: prov({ tier: Tier.Native, adapter: 'reddit', strategy: 'listing', finalUrl: p.url }),
+      }),
+    ),
+    extra: { via: 'monid' },
+    provenance: prov({ tier: Tier.Native, adapter: 'reddit', strategy: 'monid free social api', finalUrl: url.href, httpStatus: 200 }),
   });
 }
 

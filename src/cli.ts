@@ -1092,6 +1092,8 @@ monid.command('status').description('is Monid set up, and the wallet balance')
     const bal = await monidBalance();
     console.log(`Monid is set up${bal !== undefined ? ` · balance $${bal.toFixed(2)}` : ''}.`);
     console.log('scour uses its free fetcher and free search after its own routes fail; paid endpoints only with --max-cost.');
+    const { socialStatus } = await import('./providers/social.js');
+    console.log(`${await socialStatus()} (Reddit first, TikTok, YouTube backup; scour's own routes once it is used up).`);
   });
 monid.command('find').description('find Monid endpoints for a need (free to search)').argument('<need...>')
   .option('--free', 'only free endpoints').option('-n, --limit <n>', 'how many', '8')

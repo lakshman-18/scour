@@ -232,6 +232,47 @@ test('monid: never asked for local or private addresses', () => {
   }
 });
 
+import { quotaCheck, nextUtcMidnight, SOCIAL_PER_HOUR, SOCIAL_PER_DAY } from '../dist/providers/social.js';
+import { monidCommentTree } from '../dist/adapters/reddit.js';
+import { tiktokRef, tiktokAdapter } from '../dist/adapters/tiktok.js';
+
+test('free social quota: hourly and daily limits, Monid pauses, and when it frees up', () => {
+  const now = Date.UTC(2026, 11, 8, 18, 0, 0);
+  assert.equal(quotaCheck({ calls: [] }, now).ok, true);
+  const hour = Array.from({ length: SOCIAL_PER_HOUR }, (_, i) => now - 3_000_000 + i * 1000);
+  const h = quotaCheck({ calls: hour }, now);
+  assert.equal(h.ok, false);
+  assert.equal(h.until, hour[0] + 3_600_000);
+  // Spread through the day (2 a minute, from midnight UTC), so only the daily cap bites.
+  const day = Array.from({ length: SOCIAL_PER_DAY }, (_, i) => Date.UTC(2026, 11, 8, 0, 0, 0) + i * 30_000);
+  const d = quotaCheck({ calls: day }, now);
+  assert.equal(d.ok, false);
+  assert.equal(d.until, nextUtcMidnight(now));
+  // Yesterday's calls do not count today.
+  assert.equal(quotaCheck({ calls: day.map((t) => t - 86_400_000) }, now).ok, true);
+  assert.equal(quotaCheck({ calls: [], blockedUntil: now + 60_000, why: 'x' }, now).ok, false);
+});
+
+test('reddit via monid: flat comments become a thread', () => {
+  const tree = monidCommentTree([
+    { id: 'a', author: 'one', text: 'top', likes: 3, parentId: null, depth: 0 },
+    { id: 'b', author: 'two', text: 'reply', likes: 1, parentId: 'a', depth: 1 },
+    { id: 'c', author: { handle: 'three' }, text: 'second top', parentId: null },
+    { id: 'd', author: 'four', text: 'reply to missing parent', parentId: 't1_zzz' },
+  ], 'https://www.reddit.com/r/x/comments/1/');
+  assert.equal(tree.length, 3);
+  assert.equal(tree[0].children[0].text, 'reply');
+  assert.equal(tree[1].author.handle, 'three');
+});
+
+test('tiktok: which links are videos, profiles or short links', () => {
+  assert.deepEqual(tiktokRef(new URL('https://www.tiktok.com/@nasa/video/7665075736742530317?lang=en')), { kind: 'video', handle: 'nasa', id: '7665075736742530317' });
+  assert.deepEqual(tiktokRef(new URL('https://www.tiktok.com/@nasa/photo/7716662698146073886')), { kind: 'video', handle: 'nasa', id: '7716662698146073886' });
+  assert.deepEqual(tiktokRef(new URL('https://www.tiktok.com/@nasa')), { kind: 'profile', handle: 'nasa' });
+  assert.deepEqual(tiktokRef(new URL('https://vm.tiktok.com/ZMabc123/')), { kind: 'short' });
+  assert.equal(tiktokAdapter.match(new URL('https://www.tiktok.com/explore')), false);
+});
+
 test('monid: a paid endpoint is refused before it runs when the budget is $0', async () => {
   await assert.rejects(
     monidRun({ budget: new Ledger(0), log: { warn() {} } }, 'context.dev', '/web/scrape/markdown', { query: { url: 'https://example.com' } }, { estimateUsd: 0.002 }),

@@ -122,6 +122,12 @@ export async function monidRun(
   if (input.query !== undefined) args.push('--query', JSON.stringify(input.query));
   if (input.path !== undefined) args.push('--path', JSON.stringify(input.path));
   const r = await cliJson<any>(args, ((opts.waitSec ?? 90) + 30) * 1000);
+  if (r?.error) {
+    const e = new Error(`monid: ${r.error.message ?? r.error.code}`) as Error & { code?: string; retryAfterSec?: number };
+    e.code = r.error.code;
+    e.retryAfterSec = Number(r.error.retryAfter ?? /retry after (\d+)/i.exec(r.error.message ?? '')?.[1]) || undefined;
+    throw e;
+  }
   const costUsd = usd(r.billing?.reportedCost ?? r.cost);
   if (costUsd > 0) {
     // Already spent at Monid: record it even if it went past the cap, and say so.
