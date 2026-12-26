@@ -1,5 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
+import { looksLikeInjection } from './injection.js';
 import TurndownService from 'turndown';
 import type { Author, LinkRef, MediaItem } from './types.js';
 
@@ -18,6 +19,8 @@ export interface Extracted {
   siteName?: string;
   /** How we got the text — "readability" is the good path. */
   method: 'readability' | 'selector' | 'main-region' | 'body' | 'jsonld';
+  /** Invisible elements that read like instructions to an AI, removed before extraction. */
+  hiddenInstructions?: string[];
 }
 
 const turndown = new TurndownService({
@@ -96,7 +99,7 @@ export function extractFromHtml(html: string, baseUrl: string, opts: ExtractOpti
   // than crash, and let the caller see "no text" and escalate.
   if (!/<html[\s>]/i.test(html)) html = `<!doctype html><html><head></head><body>${html}</body></html>`;
   const { document } = parseHTML(html);
-  prepare(document, baseUrl);
+  const hiddenInstructions = prepare(document, baseUrl);
   const meta = readMetadata(document, baseUrl);
 
   let contentEl: Element | null = null;
@@ -161,7 +164,7 @@ export function extractFromHtml(html: string, baseUrl: string, opts: ExtractOpti
     text = `${text.slice(0, opts.maxChars)}\n\n…[truncated at ${opts.maxChars} chars]`;
   }
 
-  return { ...meta, text, media, links, method };
+  return { ...meta, text, media, links, method, ...(hiddenInstructions.length ? { hiddenInstructions } : {}) };
 }
 
 /**
@@ -169,9 +172,33 @@ export function extractFromHtml(html: string, baseUrl: string, opts: ExtractOpti
  * absolute (agents can't follow "/notes"), and code-block languages moved to a
  * data attribute so they survive Readability's class stripping.
  */
-function prepare(document: Document, baseUrl: string): void {
+const HIDDEN_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|em|rem|%)?\s*(?:;|$|!)|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$|!)|(?:left|top|text-indent)\s*:\s*-\d{4,}px|clip\s*:\s*rect\(\s*0/i;
+
+/**
+ * Invisible elements whose text reads like instructions to an AI are removed:
+ * people never see them, and a model reading the Markdown would. Ordinary
+ * hidden content (collapsed menus, accordions) is left for extraction to judge.
+ */
+function removeHiddenInstructions(document: Document): string[] {
+  const found: string[] = [];
+  const candidates = document.querySelectorAll('[hidden], [aria-hidden="true"], [style], .sr-only, .visually-hidden, .screen-reader-text');
+  for (const el of Array.from(candidates)) {
+    if (!el.isConnected) continue;
+    const style = el.getAttribute('style') ?? '';
+    const hidden = el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true' || HIDDEN_STYLE.test(style) || /\b(sr-only|visually-hidden|screen-reader-text)\b/.test(el.getAttribute('class') ?? '');
+    if (!hidden) continue;
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text.length < 12 || !looksLikeInjection(text)) continue;
+    found.push(text.length > 300 ? `${text.slice(0, 297)}…` : text);
+    el.remove();
+  }
+  return found;
+}
+
+function prepare(document: Document, baseUrl: string): string[] {
+  const hidden = removeHiddenInstructions(document);
   const base = safeUrl(baseUrl);
-  if (!base) return;
+  if (!base) return hidden;
   for (const [sel, attr] of [['a[href]', 'href'], ['img[src]', 'src'], ['img[data-src]', 'data-src'], ['source[src]', 'src']] as const) {
     for (const el of Array.from(document.querySelectorAll(sel))) {
       const v = el.getAttribute(attr);
@@ -187,6 +214,7 @@ function prepare(document: Document, baseUrl: string): void {
     const code = el.tagName === 'PRE' ? el.querySelector('code') ?? el : el;
     code.setAttribute('data-lang', lang);
   }
+  return hidden;
 }
 
 /** The page's own idea of its main content, before any heuristics. */

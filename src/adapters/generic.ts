@@ -225,7 +225,11 @@ function buildFromHtml(
     media: ex.media,
     links: ex.links,
     tags: ex.tags,
-    extra: { siteName: ex.siteName, extraction: ex.method, ...(structured.length ? { structured } : {}) },
+    extra: {
+      siteName: ex.siteName, extraction: ex.method,
+      ...(structured.length ? { structured } : {}),
+      ...(ex.hiddenInstructions ? { hiddenInstructions: ex.hiddenInstructions } : {}),
+    },
     provenance: prov({ tier, adapter: 'web', strategy: `${strategy}+${ex.method}`, finalUrl, httpStatus: status, bytes }),
   });
 }

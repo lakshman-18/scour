@@ -2,6 +2,7 @@ import { color } from '../core/logger.js';
 import type { Document, SearchResult } from '../core/types.js';
 import { human } from '../adapters/_helpers.js';
 import { renderStructured, type StructuredItem } from '../core/structured.js';
+import { warningText, type InjectionReport } from '../core/injection.js';
 
 /** Human-readable Markdown for a terminal or a pipe into a file. */
 export function renderDocument(doc: Document, opts: { stats?: boolean } = {}): string {
@@ -15,9 +16,11 @@ export function renderDocument(doc: Document, opts: { stats?: boolean } = {}): s
   if (e?.comments !== undefined) head.push(`${human(e.comments)} comments`);
   if (e?.views !== undefined) head.push(`${human(e.views)} views`);
 
+  const warning = warningText(doc.extra?.injection as InjectionReport | undefined);
   const parts = [
     color.dim(`# source: ${doc.source} · kind: ${doc.kind} · ${doc.url}`),
     head.length ? color.dim(`# ${head.join(' · ')}`) : '',
+    warning ? `\n${color.yellow(warning)}\n` : '',
     '',
     doc.title && !doc.text.trimStart().startsWith('# ') ? `# ${doc.title}\n` : '',
     doc.text,

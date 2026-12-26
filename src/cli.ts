@@ -82,7 +82,13 @@ Examples:
     const mediaOpts = { lang: cmdOpts.lang, frames: cmdOpts.frames ? Number(cmdOpts.frames) : 0 };
     const { isLocalFile, readLocalFile } = await import('./core/files.js');
     const { focusMarkdown } = await import('./core/focus.js');
-    const readOne = async (input: string) => ((await isLocalFile(input)) ? readLocalFile(input, mediaOpts) : scour.get(input, opts));
+    const { guardDocument } = await import('./core/injection.js');
+    const readOne = async (input: string) => {
+      if (!(await isLocalFile(input))) return scour.get(input, opts);
+      const d = await readLocalFile(input, mediaOpts);
+      guardDocument(d);
+      return d;
+    };
     const { highlightMarkdown } = await import('./core/focus.js');
     const focus = (d: Document) => {
       if (cmdOpts.highlights) {
