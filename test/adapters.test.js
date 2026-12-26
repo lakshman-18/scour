@@ -279,3 +279,53 @@ test('monid: a paid endpoint is refused before it runs when the budget is $0', a
     /budget allows \$0\.0000/,
   );
 });
+
+test('fxtwitter: article blocks render as Markdown; tweets map to the syndication shape', async () => {
+  const { articleMarkdown, fxDoc } = await import('../dist/adapters/fxtwitter.js');
+  const { fromFx } = await import('../dist/adapters/twitter.js');
+  const article = {
+    id: '9', title: 'T',
+    media_entities: [{ media_id: '55', media_info: { original_img_url: 'https://pbs.twimg.com/a.jpg' } }],
+    content: {
+      blocks: [
+        { type: 'unstyled', text: 'Bold start then rest.', inlineStyleRanges: [{ offset: 0, length: 11, style: 'Bold' }], entityRanges: [] },
+        { type: 'header-two', text: 'Section', entityRanges: [] },
+        { type: 'ordered-list-item', text: 'one', entityRanges: [] },
+        { type: 'ordered-list-item', text: 'two', entityRanges: [] },
+        { type: 'atomic', text: ' ', entityRanges: [{ key: 0, offset: 0, length: 1 }] },
+        { type: 'atomic', text: ' ', entityRanges: [{ key: 1, offset: 0, length: 1 }] },
+        { type: 'atomic', text: ' ', entityRanges: [{ key: 2, offset: 0, length: 1 }] },
+      ],
+      entityMap: [
+        { key: '0', value: { type: 'MARKDOWN', data: { markdown: '```js\nx()\n```' } } },
+        { key: '1', value: { type: 'MEDIA', data: { mediaItems: [{ mediaId: '55' }] } } },
+        { key: '2', value: { type: 'DIVIDER', data: {} } },
+      ],
+    },
+  };
+  const md = articleMarkdown(article);
+  assert.match(md, /^\*\*Bold start\*\* then rest\./);
+  assert.match(md, /### Section\n\n1\. one\n2\. two/);
+  assert.match(md, /```js\nx\(\)\n```/);
+  assert.match(md, /!\[image\]\(https:\/\/pbs\.twimg\.com\/a\.jpg\)/);
+  assert.match(md, /---$/);
+
+  const tweet = {
+    url: 'https://x.com/a/status/1', id: '1', text: 'hi example.com',
+    raw_text: { text: 'hi https://t.co/L https://t.co/M', facets: [
+      { type: 'url', original: 'https://t.co/L', replacement: 'https://example.com', display: 'example.com' },
+      { type: 'media', original: 'https://t.co/M' },
+    ] },
+    author: { screen_name: 'a', name: 'A', id: '42', verification: { verified: true } },
+    likes: 5, replies: 2, created_at: 'Wed Sep 30 12:42:20 +0000 2026',
+    media: { all: [{ type: 'photo', url: 'https://pbs.twimg.com/p.jpg', width: 10, height: 20 }] },
+  };
+  const s = fromFx(tweet);
+  assert.equal(s.text, 'hi https://t.co/L', 'media link dropped, url link kept for expansion');
+  assert.deepEqual(s.entities.urls[0], { url: 'https://t.co/L', expanded_url: 'https://example.com', display_url: 'example.com' });
+  assert.equal(s.user.id_str, '42');
+  assert.equal(s.photos.length, 1);
+  const d = fxDoc({ ...tweet, article: { ...article, cover_media: undefined } });
+  assert.equal(d.kind, 'article');
+  assert.equal(d.url, 'https://x.com/a/article/9');
+});

@@ -116,7 +116,7 @@ Twelve tools: `scour_read` (with `images: N` to let the model see charts, screen
 scour serve                 # http://127.0.0.1:3002 — the same port as self-hosted Firecrawl
 ```
 
-Firecrawl `/v1` and `/v2`: scrape (markdown, links, html, rawHtml, screenshot), crawl, batch scrape,
+Firecrawl `/v1` and `/v2`: scrape (markdown, links, html, rawHtml, screenshot, `highlights`), crawl, batch scrape,
 map and search. Point any Firecrawl client at `http://127.0.0.1:3002`. Native routes:
 `/scour/get`, `/scour/search`, `/scour/watch`, `/scour/extract`, `/scour/doctor`.
 Localhost only by default; other interfaces need an API key, and requests to private or cloud-metadata
@@ -172,6 +172,9 @@ scour get ./meeting.m4a                                        # any audio/video
 
 # Only the parts of a long page that answer your question (BM25, no model, saves tokens)
 scour get https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api --focus "secondary rate limits"
+
+# Just the exact sentences, table rows and code that match, verbatim and quotable (Firecrawl's "highlights", free)
+scour get https://en.wikipedia.org/wiki/Mount_Everest --highlights "height of Everest in metres"
 
 # Do things on the page first: type, click, wait, scroll, screenshot (also Firecrawl's `actions`)
 scour get https://example.com/search -a "write:#q=scour" -a "press:Enter" -a "wait:#results"

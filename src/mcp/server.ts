@@ -36,6 +36,9 @@ export async function startMcpServer(scour: Scour): Promise<void> {
     {
       url: z.string().describe('The URL to read, or the absolute path of a local document (PDF, Word, PowerPoint, Excel, EPUB, CSV, HTML, Markdown)'),
       focus: z.string().optional().describe('Keep only the parts of the page about this question (saves tokens on long pages)'),
+      highlights: z.string().optional().describe(
+        'Return only the exact sentences, table rows and code blocks that match this query, verbatim (quotable, far fewer tokens than focus)',
+      ),
       lang: z.string().optional().describe('Videos: transcript language code (es, hi, fr…); YouTube translates if needed'),
       transcribe: z.boolean().optional().describe('Videos without captions: transcribe locally with Whisper (slower, free)'),
       comments: z.boolean().optional().describe('Include comments/replies (default true)'),
@@ -47,7 +50,7 @@ export async function startMcpServer(scour: Scour): Promise<void> {
           'Use when the images may carry information the text does not. Default 0.',
       ),
     },
-    async ({ url, focus, lang, transcribe, comments, max_tokens, selector, max_tier, images }) => {
+    async ({ url, focus, highlights, lang, transcribe, comments, max_tokens, selector, max_tier, images }) => {
       const { isLocalFile, readLocalFile } = await import('../core/files.js');
       // Local files only as documents, never from hidden folders: requests can
       // come from a model that has been reading untrusted pages.
@@ -60,7 +63,14 @@ export async function startMcpServer(scour: Scour): Promise<void> {
             adapterOptions: { selector, lang, transcribe, ...(images ? { frames: images } : {}) },
           });
       let focusNote = '';
-      if (focus) {
+      if (highlights) {
+        const { highlightMarkdown } = await import('../core/focus.js');
+        const h = highlightMarkdown(doc.text, highlights);
+        if (h) {
+          doc.text = h;
+          focusNote = `\n\n_Highlights for "${highlights}": verbatim lines from the page._`;
+        } else focusNote = `\n\n_Nothing matched "${highlights}"; this is the whole page._`;
+      } else if (focus) {
         const { focusMarkdown } = await import('../core/focus.js');
         const f = focusMarkdown(doc.text, focus);
         if (f.kept) {

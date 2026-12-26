@@ -14,6 +14,7 @@ import type { Conversation } from './x-conversation.js';
 import { sessionForHost } from '../render/sessions.js';
 import { ALLOWANCES, costOf, recordUsage } from '../core/usage.js';
 import { genericAdapter } from './generic.js';
+import { fxDoc, fxTweet, type FxTweet } from './fxtwitter.js';
 import { matchQuery, parseQuery, type ParsedQuery } from '../core/query.js';
 
 /**
@@ -41,7 +42,12 @@ export const twitterAdapter: Adapter = {
 
   async fetch(url: URL, ctx: AdapterContext): Promise<Document> {
     const articleId = xArticleId(url);
-    if (articleId) return readArticle(articleId, ctx);
+    if (articleId) {
+      // When the id is the tweet's own, FxTwitter hands over the article body directly.
+      const fx = await fxTweet(articleId, ctx).catch(() => undefined);
+      if (fx?.article?.content?.blocks?.length) return fxDoc(fx);
+      return readArticle(articleId, ctx);
+    }
 
     const id = tweetId(url);
     if (!id) {
@@ -52,7 +58,7 @@ export const twitterAdapter: Adapter = {
 
     const errors: string[] = [];
 
-    // Strategy 1: syndication CDN — zero config, the happy path.
+    // Strategy 1: syndication CDN (FxTwitter's public API when X refuses) — zero config.
     try {
       return await viaSyndication(id, ctx, url);
     } catch (err) {
@@ -588,9 +594,8 @@ export async function tweetSnapshot(id: string, userAgent?: string): Promise<Twe
     `https://cdn.syndication.twimg.com/tweet-result?id=${id}&token=${syndicationToken(id)}&lang=en`,
     { headers: { Referer: 'https://platform.twitter.com/', 'User-Agent': userAgent ?? 'Mozilla/5.0 scour' }, signal: AbortSignal.timeout(15_000) },
   );
-  if (!res.ok) return null;
-  const t = (await res.json().catch(() => null)) as SyndicationTweet | null;
-  if (!t?.user) return null;
+  const t = res.ok ? ((await res.json().catch(() => null)) as SyndicationTweet | null) : null;
+  if (!t?.user) return fxSnapshot(id, userAgent);
   const media = buildMedia(t).map((m) => ({ type: m.type }));
   return {
     id: t.id_str ?? id,
@@ -606,6 +611,70 @@ export async function tweetSnapshot(id: string, userAgent?: string): Promise<Twe
     hasQuote: !!t.quoted_tweet,
     links: (t.entities?.urls ?? []).length,
     isReply: !!t.in_reply_to_screen_name,
+  };
+}
+
+/** An FxTwitter tweet in the syndication CDN's shape, so every reader of tweets keeps working. */
+export function fromFx(t: FxTweet): SyndicationTweet & { fx: FxTweet } {
+  const media = t.media?.all ?? [];
+  const video = media.find((m) => m.type === 'video' || m.type === 'gif');
+  return {
+    id_str: t.id,
+    // Media t.co links go (the media is listed separately); link t.co's stay for expandUrls to swap in order.
+    text: (t.raw_text?.facets ?? [])
+      .filter((f) => f.type === 'media' && f.original)
+      .reduce((txt, f) => txt.replace(f.original!, ''), t.raw_text?.text ?? t.text)
+      .trim(),
+    created_at: t.created_at ?? '',
+    favorite_count: t.likes,
+    conversation_count: t.replies,
+    user: {
+      id_str: (t.author as { id?: string }).id,
+      screen_name: t.author.screen_name,
+      name: t.author.name ?? t.author.screen_name,
+      profile_image_url_https: t.author.avatar_url,
+      is_blue_verified: t.author.verification?.verified,
+    },
+    entities: {
+      urls: (t.raw_text?.facets ?? [])
+        .filter((f) => f.type === 'url' && f.original)
+        .map((f) => ({ url: f.original!, expanded_url: f.replacement ?? f.original!, display_url: f.display ?? f.replacement ?? f.original! })),
+    },
+    photos: media.filter((m) => m.type === 'photo').map((m) => ({ url: m.url, width: m.width ?? 0, height: m.height ?? 0 })),
+    video: video
+      ? { poster: video.thumbnail_url, durationMs: video.duration ? Math.round(video.duration * 1000) : undefined, variants: [{ src: video.url, type: 'video/mp4' }] }
+      : undefined,
+    quoted_tweet: t.quote ? fromFx(t.quote) : undefined,
+    in_reply_to_screen_name: t.replying_to ?? undefined,
+    article: t.article ? { id: t.article.id, title: t.article.title, preview_text: t.article.preview_text, cover_media: t.article.cover_media } : undefined,
+    fx: t,
+  };
+}
+
+/** The same snapshot from FxTwitter, for when X's syndication CDN refuses. */
+async function fxSnapshot(id: string, userAgent?: string): Promise<TweetSnapshot | null> {
+  const res = await fetch(`https://api.fxtwitter.com/i/status/${id}`, {
+    headers: { Accept: 'application/json', 'User-Agent': userAgent ?? 'Mozilla/5.0 scour' },
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  if (!res?.ok) return null;
+  const t = ((await res.json().catch(() => null)) as { tweet?: FxTweet } | null)?.tweet;
+  if (!t?.author) return null;
+  const links = (t.raw_text?.facets ?? []).filter((f) => f.type === 'url').length;
+  return {
+    id: t.id,
+    url: `https://x.com/${t.author.screen_name}/status/${t.id}`,
+    text: t.article?.title ? `${t.article.title}\n\n${t.article.preview_text ?? ''}` : t.text,
+    createdAt: normDate(t.created_at),
+    likes: t.likes,
+    replies: t.replies,
+    author: { handle: t.author.screen_name, name: t.author.name, verified: t.author.verification?.verified },
+    media: (t.media?.all ?? []).map((m) => ({ type: m.type === 'photo' ? 'image' : m.type })),
+    isArticle: !!t.article,
+    articleTitle: t.article?.title,
+    hasQuote: !!t.quote,
+    links,
+    isReply: !!t.replying_to,
   };
 }
 
@@ -653,14 +722,28 @@ async function readArticle(id: string, ctx: AdapterContext, tweet?: SyndicationT
   });
 }
 
+/** Set when X's syndication CDN refuses, so later reads in this run go straight to FxTwitter. */
+let syndicationDown = false;
+
 async function syndicationJson(id: string, ctx: AdapterContext): Promise<SyndicationTweet> {
   const token = syndicationToken(id);
   const url = `https://cdn.syndication.twimg.com/tweet-result?id=${id}&token=${token}&lang=en&features=tfw_timeline_list%3A%3Btfw_follower_count_sunset%3Atrue`;
-  const t = await ctx.http.json<SyndicationTweet>(url, {
-    timeoutMs: ctx.options.timeoutMs,
-    retries: 1,
-    headers: { Accept: 'application/json', Referer: 'https://platform.twitter.com/' },
-  });
+  let t: SyndicationTweet | undefined;
+  if (!syndicationDown) {
+    t = await ctx.http
+      .json<SyndicationTweet>(url, {
+        timeoutMs: ctx.options.timeoutMs,
+        retries: 1,
+        headers: { Accept: 'application/json', Referer: 'https://platform.twitter.com/' },
+      })
+      .catch((err: Error) => {
+        if (/\b403\b|forbidden/i.test(err.message)) syndicationDown = true;
+        ctx.log.debug(`syndication ${id}: ${err.message.split('\n')[0]}; trying fxtwitter`);
+        return undefined;
+      });
+  }
+  // X's CDN has started answering 403 to everyone: the same tweet from FxTwitter, in the same shape.
+  if (!t?.user) t = fromFx(await fxTweet(id, ctx));
   // Every tweet read teaches us its author's id, which unlocks the by-id timeline route.
   if (t?.user?.id_str) await rememberUserId(t.user.screen_name, t.user.id_str, ctx);
   return t;
@@ -673,6 +756,8 @@ async function viaSyndication(id: string, ctx: AdapterContext, url: URL): Promis
   // Long-form X Article posted as a tweet: the tweet itself is just a t.co
   // link, so read the article it carries (same id) instead.
   if (t.article) {
+    const fx = (t as { fx?: FxTweet }).fx;
+    if (fx?.article?.content?.blocks?.length) return fxDoc(fx);
     try {
       return await readArticle(t.id_str ?? id, ctx, t);
     } catch (err) {
@@ -751,7 +836,7 @@ async function viaSyndication(id: string, ctx: AdapterContext, url: URL): Promis
     },
     provenance: prov({
       tier: Tier.Native, adapter: 'twitter',
-      strategy: conversation && conversation.via !== 'none' ? `syndication cdn + ${conversation.via}` : 'syndication cdn',
+      strategy: `${(t as { fx?: unknown }).fx ? 'fxtwitter api' : 'syndication cdn'}${conversation && conversation.via !== 'none' ? ` + ${conversation.via}` : ''}`,
       finalUrl: canonical, httpStatus: 200,
     }),
   });

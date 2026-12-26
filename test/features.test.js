@@ -273,3 +273,41 @@ test('crawl --state: an interrupted crawl resumes without re-reading finished pa
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('highlights: verbatim sentences, table rows with their header, nothing rewritten', async () => {
+  const { highlightMarkdown } = await import('../dist/core/focus.js');
+  const md = [
+    '# Pricing', '',
+    'Our service is fast. The free plan allows 100 requests per minute. Paid plans start at $20. See docs.example.com/limits for more.', '',
+    '## Plans', '',
+    '| Plan | Rate limit |', '| --- | --- |', '| Free | 100 per minute |', '| Pro | 1000 per minute |', '| Team | Custom |', '',
+    '## History', '',
+    'The company was founded in 2019 in Berlin. It has grown quickly.',
+  ].join('\n');
+  const h = highlightMarkdown(md, 'rate limit per minute');
+  assert.match(h, /The free plan allows 100 requests per minute\./);
+  assert.doesNotMatch(h, /founded in 2019/);
+  assert.match(h, /\| Plan \| Rate limit \|\n\| --- \| --- \|\n\| Free \| 100 per minute \|/, 'rows come back under the header');
+  for (const piece of h.split(/\n| … /).filter(Boolean)) assert.ok(md.includes(piece), `verbatim: ${piece}`);
+  assert.equal(highlightMarkdown(md, 'kubernetes helm'), '');
+  assert.ok(highlightMarkdown(md, 'rate limit per minute', { maxChars: 120 }).length <= 121);
+});
+
+test('extract: link-dense blocks and UI lines go, prose and code stay', async () => {
+  const { extractFromHtml, dropUiLines, trimTrailingNav } = await import('../dist/core/extract.js');
+  const prose = 'Scientists measured the glacier again this year and found it had retreated by forty metres since the last survey. '.repeat(6);
+  const html = `<html><body><article><h1>Glacier</h1><p>${prose}</p>
+    <ul class="more"><li><a href="/a">Sports</a></li><li><a href="/b">Business</a></li><li><a href="/c">Weather</a></li><li><a href="/d">Jobs</a></li></ul>
+    <p>${prose}</p><pre><code>close\nImage 1 of 3</code></pre></article></body></html>`;
+  const r = extractFromHtml(html, 'https://news.example.com/glacier');
+  assert.match(r.text, /retreated by forty metres/);
+  assert.doesNotMatch(r.text, /Business/, 'menu list pruned');
+  assert.match(r.text, /Image 1 of 3/, 'code blocks untouched');
+  assert.equal(dropUiLines('A\nImage 3 of / 13\n**Advertisement**\nSign in to comment on this\nB'), 'A\nSign in to comment on this\nB');
+  const lines = ['Body text here.', '', '## Site Navigation', '- [Home](/)', '- [Blog](/b)', '- [Pricing](/p)', '### On This Topic', '- [Index](/i)', '- Older entry: [Q](/q)'];
+  trimTrailingNav(lines);
+  assert.deepEqual(lines.filter(Boolean), ['Body text here.']);
+  const short = ['Text', '- [Home](/)', '- [Blog](/b)'];
+  trimTrailingNav(short);
+  assert.equal(short.length, 3, 'a short link list at the end is left alone');
+});

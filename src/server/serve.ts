@@ -8,6 +8,7 @@ import { crawl } from '../workflows/crawl.js';
 import { map } from '../workflows/map.js';
 import { watch } from '../workflows/watch.js';
 import { extractStructured } from '../workflows/extract.js';
+import { highlightMarkdown } from '../core/focus.js';
 import { assertPublicUrl, BlockedTarget } from './ssrf.js';
 import { promises as fsp } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -381,7 +382,14 @@ function formatsOf(body: Json): Format[] {
   const f = body.formats;
   if (!Array.isArray(f) || f.length === 0) return ['markdown'];
   return f
-    .map((x) => (typeof x === 'string' ? x : (x as Json).type === 'screenshot' && (x as Json).fullPage ? 'screenshot@fullPage' : String((x as Json).type ?? '')))
+    .map((x) => {
+      if (typeof x === 'string') return x;
+      const o = x as Json;
+      if (o.type === 'screenshot' && o.fullPage) return 'screenshot@fullPage';
+      // Highlights carry their query along: highlights@<maxChars>@<query>.
+      if (o.type === 'highlights' && typeof o.query === 'string') return `highlights@${num(o.maxCharacters) ?? ''}@${o.query}`;
+      return String(o.type ?? '');
+    })
     .filter(Boolean);
 }
 
@@ -424,6 +432,10 @@ async function toFirecrawl(scour: Scour, doc: Document, formats: Format[], body:
         warnings.push(`screenshot: ${(err as Error).message}`);
       }
     } else if (f === 'summary') out.summary = doc.excerpt ?? doc.text.slice(0, 500);
+    else if (f.startsWith('highlights@')) {
+      const [, max, ...rest] = f.split('@');
+      out.highlights = highlightMarkdown(doc.text, rest.join('@'), { maxChars: max ? Number(max) : undefined });
+    } else if (f === 'highlights') warnings.push('highlights: needs {"type":"highlights","query":"..."}');
     else warnings.push(`format "${f}" is not supported by scour yet; returned markdown instead`);
   }
   if (!out.markdown && !formats.includes('markdown') && warnings.length) out.markdown = doc.text;
