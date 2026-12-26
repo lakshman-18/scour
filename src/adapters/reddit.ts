@@ -404,7 +404,7 @@ async function threadViaMonid(url: URL, ctx: AdapterContext, depth: number): Pro
   const { social } = await import('../providers/social.js');
   const [post, thread] = await Promise.all([
     social<MonidPost>(ctx, 'reddit/post', { post: url.href }),
-    depth ? social<{ comments?: MonidComment[] }>(ctx, 'reddit/comments', { post: url.href, limit: 50 }) : Promise.resolve({ comments: [] }),
+    depth ? social<{ comments?: MonidComment[] }>(ctx, 'reddit/comments', { post: url.href, limit: 25 }) : Promise.resolve({ comments: [] }),
   ]);
   if (!post?.title) throw new Error('no post in the answer');
   const base = post.url.endsWith('/') ? post.url : `${post.url}/`;

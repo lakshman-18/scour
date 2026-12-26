@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **X works again without an account.** X's syndication CDN now answers 403 to every request, which broke tweet
+  reads, X Articles (only the t.co link came back) and X search. scour now falls back to FxTwitter's free public
+  API, which also returns the full body of X Articles: headings, lists, code blocks, images and embedded posts.
+- **Highlights** (`--highlights "<query>"`, MCP `highlights`, Firecrawl `{type:"highlights", query, maxCharacters}`):
+  returns only the exact sentences, table rows and code blocks that answer a query, verbatim. Sentences that were
+  apart on the page are marked with "…". Firecrawl does this with a paid LLM call; scour uses BM25, for free.
+- **Cleaner article text.** Link-heavy blocks that Readability keeps (menus, "more stories", footer links) are now
+  pruned, as are page-furniture lines ("Image 3 of 13", "Advertisement", "Click To Tweet"). Code blocks are never
+  touched. On the Scrapinghub article-extraction benchmark (181 pages) F1 went from 0.947 to 0.951. That is above
+  Readability alone (0.947) and Defuddle (0.925), and close to Trafilatura (0.958).
+- Sites that serve their own Markdown no longer end with their site map ("Site Navigation" plus lists of links).
+- **Reddit via Monid:** comments are requested 25 at a time, Monid's new maximum. Asking for 50 was being rejected,
+  which sent every thread to the fallback route with no comments.
+- Minor dependency updates.
+
 - **Monid's free social API for Reddit, TikTok and YouTube**, chosen by a side-by-side test.
   - **Reddit:** read through Monid first (score, upvote ratio, threaded comments, subreddit listings, search). scour's
     own routes take over once the quota is used up or Monid fails.

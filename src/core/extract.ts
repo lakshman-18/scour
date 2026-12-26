@@ -148,13 +148,15 @@ export function extractFromHtml(html: string, baseUrl: string, opts: ExtractOpti
     }
   }
 
+  if (contentEl && method !== 'selector' && process.env.SCOUR_PRUNE !== 'off') pruneLinkDense(contentEl);
+
   // Links come from the whole page, navigation included: that is how crawl and
   // map discover the rest of a site, and what API clients expect from "links".
   const links = opts.collectLinks === false ? [] : collectLinks(document.body ?? contentEl, baseUrl);
   const media = collectMedia(contentEl ?? document.body, baseUrl, meta);
 
   let text = contentEl ? turndown.turndown((contentEl as HTMLElement).innerHTML ?? '') : '';
-  text = tidy(text);
+  text = tidy(method === 'selector' ? text : dropUiLines(text));
   if (opts.maxChars && text.length > opts.maxChars) {
     text = `${text.slice(0, opts.maxChars)}\n\n…[truncated at ${opts.maxChars} chars]`;
   }
@@ -195,6 +197,29 @@ function mainRegion(document: Document): Element | null {
     document.querySelector('article') ??
     null
   );
+}
+
+const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Drop blocks that are mostly links: menus, "more stories" teasers, tag clouds
+ * and footer link lists that survive Readability. A block goes when at least
+ * three links carry most of its text and what's left over is too short to be a
+ * sentence. Blocks holding code, tables or figures stay.
+ */
+export function pruneLinkDense(root: Element): void {
+  const total = squash(root.textContent).length;
+  for (const el of Array.from(root.querySelectorAll('ul, ol, nav, div, section, p, table'))) {
+    if (!el.isConnected || el === root) continue;
+    if (el.querySelector('pre, code, img, figure, video')) continue;
+    const links = Array.from(el.querySelectorAll('a'));
+    if (links.length < 3) continue;
+    const text = squash(el.textContent);
+    if (!text || text.length > total * 0.5) continue;
+    const linked = links.reduce((n, a) => n + squash(a.textContent).length, 0);
+    const rest = text.length - linked;
+    if (linked / text.length >= 0.7 && rest < 80) el.remove();
+  }
 }
 
 /** Text length of an element, ignoring scripts, styles and obvious chrome. */
@@ -279,7 +304,49 @@ export function cleanServedMarkdown(md: string): ServedMarkdown {
     const substantive = tail.filter((l) => l.length >= 60 || /^([-*]|\d+\.)\s|^```|^\|/.test(l));
     if (tail.length >= 3 && substantive.length === 0) out.length = lastProse + 1;
   }
+  trimTrailingNav(out);
   return { text: tidy(out.join('\n')), jsonLd };
+}
+
+/**
+ * Sites that serve their own Markdown often end it with the site map: headings
+ * ("Site Navigation", "On This Topic") over lists of bare links. Cut a trailing
+ * run made only of headings and link-only list items once it holds 5+ links.
+ */
+export function trimTrailingNav(lines: string[]): void {
+  const linkItem = /^[-*+]\s+(?:[^[\]]{0,30}:\s*)?\[[^\]]*\]\([^)]*\)\s*$/;
+  let start = lines.length;
+  let links = 0;
+  let headings = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const t = lines[i]!.trim();
+    if (!t) continue;
+    if (linkItem.test(t)) links++;
+    else if (/^#{1,6}\s/.test(t)) headings++;
+    else break;
+    start = i;
+  }
+  if (links >= 5 && headings >= 1) lines.length = start;
+}
+
+/** Whole lines that are page furniture, never article text: gallery counters, ad labels, share prompts. */
+const UI_LINE = new RegExp(
+  '^(?:' + [
+    'image \\d+ of\\s*/?\\s*\\d*', '\\d+\\s*of\\s*\\d+', 'enlarge (?:this )?image', 'caption', 'close', 'toggle caption',
+    'advert(?:isement)?', 'sponsored', 'ad', 'skip (?:this )?ad', 'sign in', 'log ?in', 'subscribe', 'share(?: this)?(?: article| story)?',
+    'click to tweet', 'tweet this', 'click here to get the .{1,40} app', 'scroll to continue(?: with content)?',
+    'continue reading(?: below)?', 'story continues below(?: advertisement)?', 'article continues below(?: advertisement)?',
+  ].join('|') + ')[.:!]?$', 'i');
+
+export function dropUiLines(md: string): string {
+  let fenced = false;
+  return md
+    .split('\n')
+    .filter((l) => {
+      if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+      return fenced || !UI_LINE.test(l.replace(/[*_\\]/g, '').trim());
+    })
+    .join('\n');
 }
 
 /** Collapse the whitespace soup Turndown leaves behind. */

@@ -29,7 +29,7 @@ const CHECKS = [
   ['npm package',          (s) => s.get('https://www.npmjs.com/package/playwright'),                    (d) => (d.extra?.weeklyDownloads ?? 0) > 1000],
   ['pypi package',         (s) => s.get('https://pypi.org/project/crawl4ai/'),                          (d) => d.text.length > 5000],
   ['pdf → markdown',       (s) => s.get('https://arxiv.org/pdf/1706.03762'),                            (d) => (d.extra?.pages ?? 0) >= 10],
-  ['schema.org product',   (s) => s.get('https://www.allbirds.com/products/mens-tree-runners'),         (d) => (d.extra?.structured ?? []).some((x) => /Product/.test(x.type) && x.facts.price)],
+  ['schema.org product',   (s) => s.get('https://www.allbirds.com/products/womens-tree-breezers'),      (d) => (d.extra?.structured ?? []).some((x) => /Product/.test(x.type) && x.facts.price)],
   ['wikipedia',            (s) => s.get('https://en.wikipedia.org/wiki/Web_scraping'),                  (d) => d.text.length > 3000],
   ['stackoverflow',        (s) => s.get('https://stackoverflow.com/questions/11227809'),                (d) => (d.children?.length ?? 0) > 3],
   ['markdown for agents',  (s) => s.get('https://blog.cloudflare.com/markdown-for-agents/'),            (d) => d.provenance.strategy === 'markdown for agents' && d.text.length > 5000],

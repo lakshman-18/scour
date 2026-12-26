@@ -47,6 +47,7 @@ program
   .option('--save-images <dir>', "download the page's images into this folder (to view, share, or hand to an AI)")
   .option('--structured', "print only the page's schema.org facts as JSON (price, rating, dates, ingredients…)")
   .option('--focus <question>', 'keep only the parts of the page about this question (saves tokens)')
+  .option('--highlights <query>', 'print only the exact sentences, table rows and code on the page that match (verbatim, quotable)')
   .option('--lang <code>', 'videos: transcript in this language (es, hi, fr…), using YouTube\'s translation if needed')
   .option('--frames <n>', 'videos: grab N key frames (slides, code, charts) to see what is on screen; needs ffmpeg')
   .option('--transcribe', 'videos/audio without captions: transcribe on this machine with Whisper (free)')
@@ -58,6 +59,7 @@ Examples:
   scour get https://youtu.be/zjkBMFhNj_g --frames 6 --lang es   transcript in Spanish + 6 key frames
   scour get ./meeting.m4a                       transcribe audio or video on this machine (Whisper)
   scour get https://docs.example.com --focus "rate limits"
+  scour get https://docs.example.com --highlights "rate limit per minute"
   scour get https://example.com/search -a "write:#q=scour" -a "press:Enter" -a "wait:#results"`)
   .action(async (urls: string[], cmdOpts, cmd) => {
     const g = cmd.parent.opts();
@@ -81,7 +83,16 @@ Examples:
     const { isLocalFile, readLocalFile } = await import('./core/files.js');
     const { focusMarkdown } = await import('./core/focus.js');
     const readOne = async (input: string) => ((await isLocalFile(input)) ? readLocalFile(input, mediaOpts) : scour.get(input, opts));
+    const { highlightMarkdown } = await import('./core/focus.js');
     const focus = (d: Document) => {
+      if (cmdOpts.highlights) {
+        const h = highlightMarkdown(d.text, cmdOpts.highlights);
+        if (h) {
+          d.text = h;
+          d.extra = { ...(d.extra ?? {}), highlights: { query: cmdOpts.highlights } };
+        } else process.stderr.write(color.dim(`note: nothing in ${d.url} matched "${cmdOpts.highlights}"; showing the whole page\n`));
+        return;
+      }
       if (!cmdOpts.focus) return;
       const f = focusMarkdown(d.text, cmdOpts.focus);
       if (f.kept) {
