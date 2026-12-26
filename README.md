@@ -66,6 +66,13 @@ scour setup                                             # give Claude Code all o
   needs per-site code.
 - **Drop-in for what you already use.** `scour serve` speaks Firecrawl's API (v1 and v2, verified
   with Firecrawl's own SDK), so n8n, LangChain, Dify or your own code can switch by changing a URL.
+- **Warns when a page talks to your AI.** Every page is checked for text aimed at the AI reading it:
+  "ignore your previous instructions", fake system tags, requests to send secrets somewhere, or orders
+  to hide something from you. Instructions hidden with invisible Unicode or invisible HTML are removed
+  and shown in the warning. Pages are never blocked by default, so an article *about* prompt injection
+  stays readable (and is labelled as such). With the API, `checkPromptInjection: true` fails the request
+  with Firecrawl's `SCRAPE_PROMPT_INJECTION_DETECTED`. Rules only, no model: free and instant.
+  Turn it off with `SCOUR_INJECTION=off`.
 
 ## What it reads
 

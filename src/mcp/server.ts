@@ -1,4 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { guardDocument, warningText, type InjectionReport } from '../core/injection.js';
+
+/** Local files get the same prompt-injection check as web pages. */
+const guarded = <T extends Document>(d: T): T => (guardDocument(d), d);
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import type { Scour } from '../core/pipeline.js';
@@ -55,7 +59,7 @@ export async function startMcpServer(scour: Scour): Promise<void> {
       // Local files only as documents, never from hidden folders: requests can
       // come from a model that has been reading untrusted pages.
       const doc = (await isLocalFile(url))
-        ? await readLocalFile(url, { restrict: true, lang, frames: images })
+        ? guarded(await readLocalFile(url, { restrict: true, lang, frames: images }))
         : await scour.get(url, {
             comments: comments ?? true,
             maxTier: max_tier ? parseTier(max_tier) : undefined,
@@ -184,7 +188,10 @@ export async function startMcpServer(scour: Scour): Promise<void> {
     async ({ urls, max_tokens_each }) => {
       const res = await batch(scour, urls, { comments: false });
       const body = res.documents
-        .map((d) => `## ${d.title ?? d.url}\n${d.url}\n\n${clip(d.text, max_tokens_each ?? 3000)}`)
+        .map((d) => {
+          const w = warningText(d.extra?.injection as InjectionReport | undefined, { max: 3 });
+          return `## ${d.title ?? d.url}\n${d.url}\n\n${w ? `${w}\n\n` : ''}${clip(d.text, max_tokens_each ?? 3000)}`;
+        })
         .join('\n\n---\n\n');
       const errs = res.errors.length ? `\n\n**Failed (${res.errors.length}):**\n${res.errors.map((e) => `- ${e.url}: ${e.error.split('\n')[0]}`).join('\n')}` : '';
       return { content: [{ type: 'text', text: `${body}${errs}\n\n_${res.stats.ok}/${res.stats.total} ok · ${res.stats.cached} cached · ${(res.stats.elapsedMs / 1000).toFixed(1)}s_` }] };
@@ -364,7 +371,8 @@ export async function startMcpServer(scour: Scour): Promise<void> {
       }
       const { videoDocument } = await import('../video/document.js');
       const doc = await videoDocument(local ? resolvePath(source) : source, { images: images ?? 8, narration });
-      const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = [{ type: 'text', text: doc.text }];
+      const w = warningText(guardDocument(doc));
+      const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = [{ type: 'text', text: w ? `${w}\n\n${doc.text}` : doc.text }];
       for (const m of (doc.media ?? []).filter((x) => x.url.startsWith('data:'))) {
         content.push({ type: 'text', text: m.alt ?? 'frame' });
         content.push({ type: 'image', mimeType: 'image/jpeg', data: m.url.split(',')[1]! });

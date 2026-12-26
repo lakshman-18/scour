@@ -1,4 +1,5 @@
 import { focusMarkdown } from '../core/focus.js';
+import { warningText, type InjectionReport } from '../core/injection.js';
 import type { Scour } from '../core/pipeline.js';
 import { canonicalUrl, isRelevant, relevanceScore } from '../core/pipeline.js';
 import { clip } from '../core/extract.js';
@@ -109,6 +110,7 @@ export async function research(scour: Scour, question: string, opts: ResearchOpt
       `## [${i + 1}] ${sources[i]!.title}`,
       `${doc.url}`,
       '',
+      ...(doc.extra?.injection ? [warningText(doc.extra.injection as InjectionReport, { max: 3 }), ''] : []),
       clip(focused(stripLeadingTitle(doc.text, sources[i]!.title), question, opts.perDocTokens ?? 1500), opts.perDocTokens ?? 1500),
       '',
     ]),

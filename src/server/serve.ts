@@ -9,6 +9,7 @@ import { map } from '../workflows/map.js';
 import { watch } from '../workflows/watch.js';
 import { extractStructured } from '../workflows/extract.js';
 import { highlightMarkdown } from '../core/focus.js';
+import { warningText, type InjectionReport } from '../core/injection.js';
 import { assertPublicUrl, BlockedTarget } from './ssrf.js';
 import { promises as fsp } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -108,6 +109,16 @@ export async function startServer(scour: Scour, opts: ServeOptions = {}): Promis
       // ------------------------------------------------ Firecrawl-compatible
       if (route === 'POST /v1/scrape' || route === 'POST /v2/scrape') {
         const doc = await scour.get(String(body.url ?? ''), scrapeOptions(body));
+        // Firecrawl's opt-in check fails the request outright; scour only blocks on findings outside code examples.
+        const strict = body.checkPromptInjection === true || (body.jsonOptions as Json | undefined)?.checkPromptInjection === true;
+        const report = doc.extra?.injection as InjectionReport | undefined;
+        if (strict && report?.findings.some((f) => !f.inCode)) {
+          return send(res, 403, {
+            success: false,
+            code: 'SCRAPE_PROMPT_INJECTION_DETECTED',
+            error: warningText(report),
+          });
+        }
         return send(res, 200, { success: true, data: await toFirecrawl(scour, doc, formatsOf(body), body) });
       }
 
@@ -457,6 +468,11 @@ async function toFirecrawl(scour: Scour, doc: Document, formats: Format[], body:
   // Page actions: screenshots and script results, as Firecrawl returns them.
   const acts = doc.extra?.actions as { screenshots: string[]; javascriptReturns: unknown[] } | undefined;
   if (acts) out.actions = { screenshots: acts.screenshots, scrapes: [], javascriptReturns: acts.javascriptReturns, pdfs: [] };
+  const injection = doc.extra?.injection as InjectionReport | undefined;
+  if (injection) {
+    (out.metadata as Json).scourPromptInjection = injection;
+    warnings.push(warningText(injection, { max: 3 }).replace(/\n/g, ' '));
+  }
   if (warnings.length) out.warning = warnings.join('; ');
   void body;
   return out;

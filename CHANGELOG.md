@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Prompt-injection warning.** Every page scour returns (web, tweets, Reddit, local files, cached copies) is
+  checked for text aimed at the AI reading it. That means instruction overrides, messages addressed to AIs,
+  fake system or developer prompts, chat control tags, requests to send secrets or data somewhere, image links
+  that leak data, and orders to hide things from the user. Instructions hidden with invisible Unicode tag
+  characters, zero-width characters, or invisible HTML (`display:none`, zero-size text, screen-reader-only,
+  off-screen) are removed and quoted in the warning. Flag emoji that use the same characters are kept.
+  - The warning shows at the top of CLI and MCP output, in research packs and `scour_read_many`, in JSON as
+    `extra.injection`, and in the Firecrawl API as `metadata.scourPromptInjection` plus `warning`.
+  - `checkPromptInjection: true` fails the request with HTTP 403 `SCRAPE_PROMPT_INJECTION_DETECTED`, like
+    Firecrawl. Matches inside code examples don't count.
+  - No false alarms on the 181 ordinary pages of the Scrapinghub benchmark. Pages about prompt injection are
+    labelled as likely quoting examples.
+
 - **X works again without an account.** X's syndication CDN now answers 403 to every request, which broke tweet
   reads, X Articles (only the t.co link came back) and X search. scour now falls back to FxTwitter's free public
   API, which also returns the full body of X Articles: headings, lists, code blocks, images and embedded posts.

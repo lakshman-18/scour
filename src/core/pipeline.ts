@@ -3,6 +3,7 @@ import { FileCache, NullCache, hashKey } from './cache.js';
 import { Ledger } from './budget.js';
 import { Registry } from './registry.js';
 import { ConsoleLogger, nullLogger } from './logger.js';
+import { guardDocument } from './injection.js';
 import { renderPage } from '../render/browser.js';
 import {
   BudgetExceeded,
@@ -73,7 +74,10 @@ export class Scour {
   async get(input: string, options: FetchOptions = {}): Promise<Document> {
     const url = normaliseUrl(input);
     const adapter = this.registry.resolve(url);
-    return this.runAdapter(adapter, url, options);
+    const doc = await this.runAdapter(adapter, url, options);
+    // Every page an AI might read is checked for text aimed at it (src/core/injection.ts).
+    guardDocument(doc);
+    return doc;
   }
 
   private async runAdapter(adapter: Adapter, url: URL, options: FetchOptions): Promise<Document> {

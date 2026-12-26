@@ -92,7 +92,7 @@ export async function readLocalFile(input: string, opts: { restrict?: boolean; l
   const text = raw.toString('utf-8');
   if (/\.html?$/i.test(file)) {
     const ex = extractFromHtml(text, url, { full: false });
-    return makeDoc({ ...base, title: ex.title || name, text: ex.text, extra: { format: 'html', file }, provenance: provenance('html → markdown') });
+    return makeDoc({ ...base, title: ex.title || name, text: ex.text, extra: { format: 'html', file, ...(ex.hiddenInstructions ? { hiddenInstructions: ex.hiddenInstructions } : {}) }, provenance: provenance('html → markdown') });
   }
   const lang = /\.json$/i.test(file) ? 'json' : /\.xml$/i.test(file) ? 'xml' : '';
   return makeDoc({
